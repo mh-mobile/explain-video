@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>step</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px -apple-system, "Hiragino Sans", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  video { flex: 1; min-height: 0; width: 100%; cursor: pointer; }
+  nav { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
+  button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  #pos { font-variant-numeric: tabular-nums; }
+  .hint { margin-left: auto; opacity: .6; }
+</style>
+</head>
+<body>
+<video id="v" src="__VIDEO__" preload="auto" muted playsinline></video>
+<nav>
+  <button id="prev" aria-label="前へ">←</button>
+  <button id="next" aria-label="次へ">→</button>
+  <button id="again">もう一度</button>
+  <button id="auto">自動再生</button>
+  <button id="slower" aria-label="遅く">&lt;</button>
+  <span id="speed"></span>
+  <button id="faster" aria-label="速く">&gt;</button>
+  <span id="pos"></span>
+  <span class="hint">クリック / → 次へ　← 前へ　R もう一度　A 自動再生　&lt; &gt; 速さ</span>
+</nav>
+<script>
+// Step n (1-based) plays from stop n-1 (or 0) to stop n, then pauses. Step stops.length+1 plays to the end.
+const STOPS = __STOPS__;
+// From render.mjs, when the video was rendered with it: { fps, scenes: [{ name, from, to }] } in frames,
+// and the scenes' headings ({ name: heading }) from steps.mjs. Else null.
+const SIDE = __SIDE__;
+const sceneAt = (t) => SIDE?.scenes?.findLast((c) => c.from <= Math.round(t * SIDE.fps))?.name ?? null;
+const v = document.getElementById("v");
+const total = STOPS.length + 1;
+const startOf = (n) => (n <= 1 ? 0 : STOPS[n - 2]);
+const endOf = (n) => (n <= STOPS.length ? STOPS[n - 1] + 0.15 : Infinity);
+let step = 0;
+let auto = false; // playing on to the end at the video's own pace, the step moving with it
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+// Stays for every step played until changed; the step stops still come from the video's time, so they hold at any speed.
+function pace(d) {
+  v.playbackRate = SPEEDS[Math.min(Math.max(SPEEDS.indexOf(v.playbackRate) + d, 0), SPEEDS.length - 1)];
+  document.getElementById("speed").textContent = `×${v.playbackRate}`;
+}
+
+// What the agent reads: which step is on screen, and its time range in the video.
+function show() {
+  const end = endOf(step);
+  const scene = sceneAt(end === Infinity ? v.duration : end);
+  window.state = { step, of: total, start: startOf(step), end: end === Infinity ? v.duration : end, scene, heading: SIDE?.headings?.[scene] ?? null, src: SIDE?.src ?? null };
+  document.getElementById("auto").textContent = auto ? "止める" : "自動再生";
+  const heading = SIDE?.headings?.[scene];
+  const label = `${auto ? "▶ " : ""}${scene ? `${heading ? `${heading}（${scene}）` : scene} · ` : ""}${step} / ${total}`;
+  document.getElementById("pos").textContent = label;
+  document.title = label;
+  history.replaceState(null, "", `#${step}`);
+}
+
+// Every stop lies in a still stretch of at least 0.6 s, so timeupdate's ~0.25 s lateness doesn't show at 1×.
+// ponytail: at 2× that lateness is ~0.5 s of video, and the next caption may flicker in before the snap back; time the stop with a timer if it does.
+v.addEventListener("timeupdate", () => {
+  if (auto) {
+    const n = Math.min(STOPS.filter((x) => x <= v.currentTime).length + 1, total);
+    if (n !== step) { step = n; show(); }
+    return;
+  }
+  const end = endOf(step);
+  if (!v.paused && v.currentTime >= end) { v.pause(); v.currentTime = end; }
+});
+v.addEventListener("ended", () => { auto = false; show(); });
+
+// Stopping shows where the step on screen stops, as the steps do.
+function toggleAuto() {
+  if (auto) { auto = false; v.pause(); v.currentTime = Math.min(endOf(step), v.duration); show(); return; }
+  auto = true;
+  play(step < total ? step + 1 : 1);
+}
+
+function play(n) {
+  step = Math.min(Math.max(n, 1), total);
+  v.currentTime = startOf(step);
+  show();
+  v.play();
+}
+
+// Going back shows where the previous step stopped, without playing it again.
+function back() {
+  if (step <= 1) return;
+  step -= 1;
+  v.pause();
+  v.currentTime = Math.min(endOf(step), v.duration);
+  show();
+}
+
+// Moving by hand stops playing to the end, and goes on from the step it had reached.
+const hand = (f) => () => { auto = false; f(); };
+const next = hand(() => play(step + 1));
+const prev = hand(back);
+const again = hand(() => play(step));
+document.getElementById("next").onclick = next;
+document.getElementById("prev").onclick = prev;
+document.getElementById("again").onclick = again;
+document.getElementById("auto").onclick = toggleAuto;
+document.getElementById("slower").onclick = () => pace(-1);
+document.getElementById("faster").onclick = () => pace(1);
+pace(0);
+v.onclick = next;
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }
+  else if (e.key === "ArrowLeft") prev();
+  else if (e.key === "r" || e.key === "R") again();
+  else if (e.key === "a" || e.key === "A") toggleAuto();
+  else if (e.key === "<" || e.key === ">") pace(e.key === ">" ? 1 : -1);
+});
+window.go = play;
+
+v.addEventListener("loadedmetadata", () => {
+  const n = Number(location.hash.slice(1));
+  if (n >= 1) { step = Math.min(n, total); v.currentTime = Math.min(endOf(step), v.duration); show(); }
+  else play(1);
+}, { once: true });
+</script>
+</body>
+</html>

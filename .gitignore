@@ -1,0 +1,5 @@
+out/
+view/
+node_modules/
+.remotion/
+.DS_Store

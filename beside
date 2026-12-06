@@ -1,0 +1,51 @@
+#!/bin/sh
+# Opens the step viewer (steps.mjs --term) beside the window the agent runs in: tmux, Rex or Ghostty, as diagwalk does.
+# Exits 1 if it can't; then hand the person the one line to type, which it prints.
+# usage: beside <video.mp4>
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+[ $# -eq 1 ] || { echo "usage: beside <video.mp4>" >&2; exit 2; }
+video=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
+q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+# The new pane starts with the terminal's environment, not ours: pass on PATH (to find node, ffmpeg, timg, claude)
+# and what steps.mjs reads.
+set -- node "$here/steps.mjs" --term "$video"
+for name in $(env | sed -nE 's/^(STEPS_[A-Za-z0-9_]*|TIMG_PIXELATION|CLAUDE_CONFIG_DIR)=.*/\1/p' | sort -u); do
+    set -- "$name=$(printenv "$name")" "$@"
+done
+for name in LANG LC_ALL LC_MESSAGES; do
+    value=$(printenv "$name") || continue
+    case "$value" in "" | C | C.* | POSIX | POSIX.*) continue ;; esac
+    set -- "$name=$value" "$@"
+done
+set -- env "PATH=$PATH" "$@"
+
+if [ -n "${TMUX:-}" ]; then
+    exec tmux split-window -h -- "$@"
+fi
+if [ -n "${REX_BLOCK:-}" ] && command -v rex >/dev/null 2>&1; then
+    exec rex split -b "$REX_BLOCK" --split=right -- "$@"
+fi
+line=""
+for a; do line="$line $(q "$a")"; done
+if [ "${TERM_PROGRAM:-}" = ghostty ] && command -v osascript >/dev/null 2>&1; then
+    # The agent's window is found through the nearest parent that has a terminal (tty)
+    p=$$
+    while [ "$p" -gt 1 ]; do
+        t=$(ps -o tty= -p "$p" | tr -d ' ')
+        [ -n "$t" ] && [ "$t" != "??" ] && break
+        p=$(ps -o ppid= -p "$p" | tr -d ' ')
+    done
+    if [ "$p" -gt 1 ]; then
+        osascript - "/dev/$t" "$line" <<'EOF' >/dev/null && exit 0
+on run argv
+    tell application "Ghostty"
+        set t to first terminal whose tty is (item 1 of argv)
+        split t direction right with configuration {command:(item 2 of argv)}
+    end tell
+end run
+EOF
+    fi
+fi
+echo "node $(q "$here/steps.mjs") --term $(q "$video")"
+exit 1
