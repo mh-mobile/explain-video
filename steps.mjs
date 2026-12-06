@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { appendFileSync, existsSync, lstatSync, mkdtempSync, realpathSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { demo as artitailDemo, send as artitailSend } from "./artitail.mjs";
 
 // Freezes from ffmpeg's freezedetect log → the times a step should stop at.
 // A freeze that starts within `blip` s of the previous one's end is the same pause (a one-frame flicker), not a new step.
@@ -103,83 +104,26 @@ export function compositionFile(files, id) {
 }
 
 // ArtiTail (the owner's artifact viewer, on their tailnet): the video with what it was made from, so its "Ask AI"
-// answers from the scenes' code, the reader and the checks, not only the frame. Sent with curl as diagwalk's P does:
-// a video is too big for the MCP tool. Where to: ARTITAIL_URL, else diagwalk's ~/.diagwalk/artitail-url.
-const artitailUrl = () => {
-  let u = process.env.ARTITAIL_URL;
-  if (!u) try { u = readFileSync(join(homedir(), ".diagwalk", "artitail-url"), "utf8").split("\n")[0]; } catch {}
-  return u ? checkUrl(u.trim()) : null;
-};
-// http(s), a host and maybe a path: a query, #fragment or user:pass@ would go into every URL made from it.
-export const checkUrl = (u) => {
-  let x;
-  try { x = new URL(u); } catch { return null; }
-  if (!/^https?:$/.test(x.protocol) || x.search || x.hash || x.username || x.password || /[?#]/.test(u)) return null;
-  return `${x.origin}${x.pathname}`.replace(/\/+$/, "");
-};
-// -q first: no ~/.curlrc. No proxy: the code goes only to ArtiTail. Text with --form-string: -F reads a file for a value
-// starting with @ or <. The video first: the viewer opens the first file.
-export const curlArgs = (url, { title, project, id }, files) => [
-  "-q", "-sS", "--noproxy", "*", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "600", "-w", "\n%{http_code}",
-  "--form-string", `title=${title}`, "--form-string", "description=/explain-video の解説動画。src/ は場面の TSX、reader.md は読み手、checks.json は確かめたこと、qa.md は見ながらの問答。",
-  "--form-string", "tags=explain-video,video", "--form-string", `project=${project}`, ...(id ? ["--form-string", `id=${id}`] : []),
-  ...files.flatMap(([path, name]) => ["-F", `file=@${path};filename=${name}`]),
-  `${url}/api/artifacts`,
-];
-// What ArtiTail stored: its id (12 lowercase hex digits), version and viewer URL.
-export function artitailReply(code, body) {
-  if (code < 200 || code >= 300) throw new Error(`ArtiTail が受け付けない（${code}）：${body.trim().slice(0, 200)}`);
-  let v = null;
-  try { v = JSON.parse(body); } catch {}
-  const [id, version, view] = [v?.artifact?.id, v?.artifact?.version, v?.view_url];
-  if (!/^[0-9a-f]{12}$/.test(id ?? "") || !Number.isInteger(version) || typeof view !== "string") throw new Error("ArtiTail の答えが読めない");
-  return { id, version, view };
-}
-// Sends it as a new version of what was sent before (the id, project and title are kept beside the video).
+// answers from the scenes' code, the reader and the checks, not only the frame. A video is too big for the MCP tool.
+// The id, project and title are kept beside the video: the next send is a new version.
 export async function send(video, { project, title } = {}) {
-  const url = artitailUrl();
-  if (!url) throw new Error("ArtiTail の URL がない（または http(s)://ホスト/パス の形でない）。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
   video = resolve(video);
   const side = sidecar(video);
-  const memoFile = `${stem(video)}.artitail.json`;
-  const memo = existsSync(memoFile) ? JSON.parse(readFileSync(memoFile, "utf8")) : {};
-  const meta = { title: title || memo.title || basename(stem(video)), project: project ?? memo.project ?? "" };
   const files = [[video, basename(video)]];
   for (const [f] of sourcesOf(side)) files.push([join(side.src, f), `src/${f}`]);
   for (const f of ["reader.md", "checks.json"]) if (side?.project && lstatSync(join(side.project, f), { throwIfNoEntry: false })?.isFile()) files.push([join(side.project, f), f]);
   const qa = qaOf(video);
   const qaDir = mkdtempSync(join(tmpdir(), "steps-qa-"));
-  const qaMd = join(qaDir, "qa.md");
-  if (qa.length) {
-    writeFileSync(qaMd, `# 見ながらの問答\n\n${qa.map((e) => `## ${e.step} 歩目${e.scene ? `（${e.scene}）` : ""}：${e.q}\n\n${e.a}\n`).join("\n")}`);
-    files.push([qaMd, "qa.md"]);
-  }
-  // curl's -F ends a path at ; and takes , and " as its own
-  const odd = files.find(([path]) => /[;,"]/.test(path));
-  if (odd) throw new Error(`送れない名前のファイル：${odd[0]}`);
-  const post = (id) =>
-    new Promise((ok, fail) => {
-      const p = spawn("curl", curlArgs(url, { ...meta, id }, files), { stdio: ["ignore", "pipe", "pipe"] });
-      let out = "";
-      let err = "";
-      p.stdout.on("data", (d) => (out += d));
-      p.stderr.on("data", (d) => (err += d));
-      p.on("error", fail);
-      p.on("close", () => {
-        const i = out.lastIndexOf("\n");
-        const code = Number(out.slice(i + 1));
-        if (code) ok([code, out.slice(0, i)]);
-        else fail(new Error(`ArtiTail に届かない（Tailscale はつながっている？）：${err.trim()}`));
-      });
-    });
   try {
-    const known = /^[0-9a-f]{12}$/.test(memo.id ?? "") ? memo.id : null;
-    let [code, body] = await post(known);
-    // Deleted in ArtiTail: a new artifact. Only ArtiTail's own "not found" (a wrong URL's 404 says something else)
-    if (known && code === 404 && body.trim() === "not found") [code, body] = await post(null);
-    const r = artitailReply(code, body);
-    writeFileSync(memoFile, JSON.stringify({ id: r.id, ...meta, view: r.view }, null, 2) + "\n");
-    return r;
+    if (qa.length) {
+      writeFileSync(join(qaDir, "qa.md"), `# 見ながらの問答\n\n${qa.map((e) => `## ${e.step} 歩目${e.scene ? `（${e.scene}）` : ""}：${e.q}\n\n${e.a}\n`).join("\n")}`);
+      files.push([join(qaDir, "qa.md"), "qa.md"]);
+    }
+    return await artitailSend({
+      memoFile: `${stem(video)}.artitail.json`, files, project, title, defaultTitle: basename(stem(video)),
+      description: "/explain-video の解説動画。src/ は場面の TSX、reader.md は読み手、checks.json は確かめたこと、qa.md は見ながらの問答。",
+      tags: "explain-video,video",
+    });
   } finally {
     rmSync(qaDir, { recursive: true, force: true });
   }
@@ -248,8 +192,6 @@ function demo() {
   if (compositionFile([["Root.tsx", "import { T } from './scenes/T';\n<Composition id='T' component={T} />"], ["scenes/T.tsx", ""]], "T") !== "scenes/T.tsx") throw new Error("compositionFile: quotes, folders");
   const page = viewerPage('<video src="__VIDEO__"></video><script>const STOPS = __STOPS__; const SIDE = __SIDE__;</script>', "a#b$&.mp4", [1], { headings: { X: "</script>$&" } });
   if (!page.includes('src="a%23b%24%26.mp4"') || page.split("</script>").length !== 2 || JSON.parse(page.match(/SIDE = (.*);<\/script>/)[1]).headings.X !== "</script>$&") throw new Error(`viewerPage: ${page}`);
-  if (checkUrl("https://h.example:8080/a/") !== "https://h.example:8080/a" || checkUrl("http://h") !== "http://h") throw new Error("checkUrl: good");
-  for (const u of ["http://h/?x=1", "http://h/?", "http://h/#a", "http://h#", "http://u:p@h", "http://u@h/", "file:///etc", "javascript:alert(1)", "h.example"]) if (checkUrl(u) !== null) throw new Error(`checkUrl took ${u}`);
   if (printable("a\x1b]0;title\x07b\x9b2Jc\r\n\td") !== "a]0;titleb2Jc\n\td") throw new Error("printable");
   const tmp = mkdtempSync(join(tmpdir(), "steps-test-"));
   try {
@@ -270,14 +212,7 @@ function demo() {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  const a = curlArgs("https://a.example", { title: "T", project: "p", id: "0123456789ab" }, [["/v/x.mp4", "x.mp4"], ["/v/x.src/A.tsx", "src/A.tsx"]]);
-  if (a.at(-1) !== "https://a.example/api/artifacts" || !a.includes("id=0123456789ab") || a.indexOf("file=@/v/x.mp4;filename=x.mp4") > a.indexOf("file=@/v/x.src/A.tsx;filename=src/A.tsx")) throw new Error(`curlArgs: ${a}`);
-  if (curlArgs("u", { title: "T", project: "" }, []).some((x) => x.startsWith("id="))) throw new Error("curlArgs: id");
-  const r = artitailReply(201, '{"artifact":{"id":"0123456789ab","version":2},"view_url":"https://a/v"}');
-  if (r.id !== "0123456789ab" || r.version !== 2 || r.view !== "https://a/v") throw new Error(`artitailReply: ${JSON.stringify(r)}`);
-  for (const [c, b] of [[404, "not found"], [200, '{"artifact":{"id":"x"}}']]) {
-    try { artitailReply(c, b); throw new Error(`artitailReply took ${c} ${b}`); } catch (e) { if (e.message.startsWith("artitailReply")) throw e; }
-  }
+  artitailDemo();
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (!eq(splitKeys("a\x1b[C "), { keys: ["a", "\x1b[C", " "], held: "" })) throw new Error("splitKeys: whole");
   if (!eq(splitKeys("a\x1b"), { keys: ["a"], held: "\x1b" }) || !eq(splitKeys("\x1b["), { keys: [], held: "\x1b[" })) throw new Error("splitKeys: held");
