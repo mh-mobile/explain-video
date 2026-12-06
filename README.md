@@ -54,7 +54,7 @@ itself is installed once in `~/.explain-video/` (about 750 MB, most of it the he
   [timg](https://github.com/hzeller/timg) for terminals without kitty graphics.
 - To open beside the conversation: tmux, Rex or Ghostty (macOS asks once to let it control Ghostty).
   Elsewhere the agent gives you one line to paste.
-- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk), and curl.
+- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk; an empty `ARTITAIL_URL` means none), and curl.
 
 Questions use your Claude usage.
 

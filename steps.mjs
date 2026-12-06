@@ -8,7 +8,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
-import { appendFileSync, chmodSync, createReadStream, existsSync, lstatSync, mkdtempSync, realpathSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, createReadStream, existsSync, lstatSync, mkdtempSync, realpathSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
@@ -255,6 +255,9 @@ function demo() {
     linkVideo(v, join(tmp, "view"));
     linkVideo(v, join(tmp, "view")); // again: the link is replaced
     if (readFileSync(v, "utf8") !== "video" || readFileSync(join(tmp, "view", "v.mp4"), "utf8") !== "video") throw new Error("linkVideo");
+    writeFileSync(join(tmp, "v.return.md"), "left");
+    const aside = putAside(join(tmp, "v.return.md"));
+    if (!/v\.return-unread-\d{4}-\d\d-\d\d-\d{6}\.md$/.test(aside ?? "") || existsSync(join(tmp, "v.return.md")) || readFileSync(aside, "utf8") !== "left" || putAside(join(tmp, "v.return.md")) !== null) throw new Error(`putAside: ${aside}`);
     const src = join(tmp, "v.src");
     mkdirSync(join(src, "sub"), { recursive: true });
     mkdirSync(join(tmp, "outside"));
@@ -313,6 +316,8 @@ function demo() {
   if (!qa.args.includes("--restricted") || after("--tools") !== "Read,Grep,Glob" || after("--disallowedTools") !== "mcp__*" || after("--permission-mode") !== "dontAsk" || after("--setting-sources") !== "" || !after("--settings").includes('"disableAllHooks": true') || !["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"].every((f) => qa.args.includes(f))) throw new Error(`question: ${qa.args}`);
   if (!eq(qa.args.flatMap((a, i) => (a === "--add-dir" ? [qa.args[i + 1]] : [])), ["/c", "/p"]) || asked({ ...made, project: null }).args.filter((a) => a === "--add-dir").length !== 1) throw new Error("question: --add-dir");
   if (!["/c/ask-1.png", "2 / 3 歩目、1.0〜2.1 秒、場面 A", "質問：なぜ？"].every((t) => qa.prompt.includes(t)) || qa.cwd !== "/s") throw new Error(`question: ${qa.prompt}`);
+  const blind = question({ video: "/nowhere/v.mp4", s: [1, 2], duration: 5, side: made, sources: [], dir: "/c" }, 2, "なぜ？", null).prompt;
+  if (blind.includes("まず Read") || !blind.includes("取り出せませんでした")) throw new Error(`question without a frame: ${blind}`);
   console.log("ok");
 }
 
@@ -360,8 +365,12 @@ const findStops = (video) => {
   return stops(c.log);
 };
 const probe = (video, entry) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", entry, "-of", "csv=p=0", video], { encoding: "utf8" }).trim();
-// The frame at t seconds, as a PNG.
-const still = (video, t, png) => spawn("ffmpeg", ["-v", "error", "-y", "-ss", String(t), "-i", video, "-frames:v", "1", png], { stdio: "ignore" });
+// The frame at t seconds, as a PNG. done: whether it was written (ffmpeg may be missing or fail).
+const still = (video, t, png) => {
+  const p = spawn("ffmpeg", ["-v", "error", "-y", "-ss", String(t), "-i", video, "-frames:v", "1", png], { stdio: "ignore" });
+  p.done = new Promise((ok) => { p.on("error", () => ok(false)); p.on("close", (code) => ok(code === 0)); });
+  return p;
+};
 
 // A video's steps and what it was made from, as both viewers (the terminal and the served page) use them.
 function stepsOf(video) {
@@ -399,7 +408,7 @@ export function question(v, n, q, png) {
     "解説動画を一歩ずつ止めながら見ている人から、いま止まっている所について質問が来ました。",
     `動画：${v.video}${side ? `（Remotion の ${side.composition} を描画したもの）` : ""}`,
     `止まっている所：${n} / ${v.s.length + 1} 歩目、${start.toFixed(1)}〜${end.toFixed(1)} 秒${scene ? `、場面 ${scene}` : ""}`,
-    `止まっている画面：${png}（まず Read で見てください）`,
+    png ? `止まっている画面：${png}（まず Read で見てください）` : "止まっている画面は取り出せませんでした。ソースと記録から答え、画面を見ていないと断ってください。",
     side?.src ? `描画したときのソースは ${side.src} にあり、Read と Grep で読めます。` : "この動画のソースはわかりません。画面から答えてください。",
     side?.project ? `動画を作ったフォルダー ${side.project} も読めます（今の状態で、描画したときのものとは限らない）。調べた記録（checks.json、reader.md、メモ）はここにあります。「確かめたか」と聞かれたら、まずここを探す。` : "",
     comp?.code ? `場面 ${scene} を描くコンポーネント（${comp.file}:${comp.from}-${comp.to}）：\n\`\`\`tsx\n${comp.code}\n\`\`\`` : "",
@@ -627,13 +636,13 @@ function term(video) {
     mode = "answering";
     await stop();
     v.framer?.kill();
-    await new Promise((done) => still(video, endOf(step), png).on("close", done)); // the frame the question is about, surely written
+    const shot = await still(video, endOf(step), png).done; // the frame the question is about, surely written
     clear();
     const half = Math.floor((process.stdout.rows || 40) * 0.45);
     await new Promise((done) => picture(frame(endOf(step)), 1, half, false).on("close", done));
     reraw();
     process.stdout.write(`\x1b[${used + 1};1H\x1b[J\n\x1b[1mQ: ${q}\x1b[0m\n\n`);
-    child = askClaude(v, step, q, png, (t) => t && process.stdout.write(t), (t) => `\x1b[2m${t}\x1b[0m`);
+    child = askClaude(v, step, q, shot ? png : null, (t) => t && process.stdout.write(t), (t) => `\x1b[2m${t}\x1b[0m`);
     child.on("close", () => {
       child = null;
       mode = "watch";
@@ -691,7 +700,11 @@ function term(video) {
     else if (k === "\x1b[D" || k === "\x1bOD") draw(step - 1, false);
     else if (k === "r") draw(step, true);
     else if (k === "P" && !sending) { // Shift, as in diagwalk, and twice: sending goes out, so not on a slip
-      if (!twice) { armed = Date.now(); return say("もう一度 P で ArtiTail に送る"); }
+      if (!twice) {
+        const at = (armed = Date.now());
+        setTimeout(() => { if (armed === at) { armed = 0; say(""); } }, 3000); // as long as sure() takes the second P
+        return say("もう一度 P で ArtiTail に送る");
+      }
       // Under the keys; the next step's drawing clears it, the URL stays in <video>.artitail.json.
       sending = true;
       say("ArtiTail に送っています…");
@@ -709,7 +722,8 @@ function term(video) {
   };
   setTimeout(start, 1000);
   // The picture fitted to the new size: where this step stops. Not over a question or its answer (they'd be lost).
-  process.stdout.on("resize", () => started && mode === "watch" && !answered && draw(step, false));
+  // A P waiting for its second is called off: the redraw takes its line away.
+  process.stdout.on("resize", () => { armed = 0; if (started && mode === "watch" && !answered) draw(step, false); });
 
   const quit = () => {
     process.stdout.write("\x1b[2J\x1b[H");
@@ -727,6 +741,15 @@ function term(video) {
   for (const signal of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0));
 }
 
+// A return.md left from before (the agent didn't get to it) would read as this run's 終える: kept as -unread-<time>.
+export const putAside = (file) => {
+  if (!existsSync(file)) return null;
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const to = file.replace(/\.md$/, `-unread-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.md`);
+  renameSync(file, to);
+  return to;
+};
+
 const viewerHtml = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "viewer.html"), "utf8");
 
 // The page in a browser, served from 127.0.0.1 with the video, and what the page's buttons ask of it: a question about
@@ -734,6 +757,8 @@ const viewerHtml = () => readFileSync(join(dirname(fileURLToPath(import.meta.url
 // sending to ArtiTail, and 終える (the reader's words for the conversation, in <name>.return.md; then it stops).
 function serve(video, port) {
   const v = stepsOf(video);
+  const aside = putAside(`${stem(v.video)}.return.md`);
+  if (aside) console.error(`前の return.md を ${aside} に移した`);
   // Asking runs claude, sending goes out: only the page this server made may ask for them. Another site can't add the
   // header without asking first (CORS), and this server never says yes.
   const token = randomBytes(16).toString("hex");
@@ -832,9 +857,9 @@ function serve(video, port) {
     const done = () => { asking -= 1; children.delete(child); frames.delete(png); rmSync(png, { force: true }); };
     try {
       v.where(n);
-      await new Promise((ok) => still(v.video, v.endOf(n), png).on("close", ok));
+      const shot = await still(v.video, v.endOf(n), png).done;
       if (gone) return done();
-      child = askClaude(v, n, q, png, (t) => t && res.write(t));
+      child = askClaude(v, n, q, shot ? png : null, (t) => t && res.write(t));
     } catch (e) {
       done();
       throw e;
