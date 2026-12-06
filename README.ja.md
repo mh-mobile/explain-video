@@ -23,7 +23,12 @@
 - **ArtiTail に送る。** `P` を押すと、動画、TSX、記録、問答を [ArtiTail](https://github.com/mh-mobile/artitail) に送ります。2 回目からは同じ成果物の新しい版になります。
 - **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。T3 Code では、エージェントがブラウザ版をプレビュー欄に開きます。
 
-作ったものは、すべて手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。
+作ったものは、手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。
+
+### 外に出るもの
+
+- `?` は `claude -p` を動かします。質問、止まっている画面、題材のフォルダーで読んだもの（場面の TSX、`reader.md`、`checks.json`、`repos/` に clone したコード）が、ふつうの Claude Code と同じく Anthropic に送られます。答える側は読むことしかできません（`--restricted`、Read・Grep・Glob、題材のフォルダーだけ）。
+- `P` は、mp4、TSX、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。
 
 ## 要るもの
 
@@ -40,7 +45,7 @@
 
 ```sh
 git clone https://github.com/mh-mobile/explain-video.git ~/explain-video
-ln -s ~/explain-video ~/.claude/skills/explain-video
+mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-video
 ```
 
 新しい Claude Code のセッションで、`/explain-video` に続けて題材を打ちます。初回は `~/.explain-video/` に Remotion を一度だけ入れます。

@@ -7,7 +7,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { appendFileSync, existsSync, lstatSync, mkdtempSync, realpathSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Freezes from ffmpeg's freezedetect log → the times a step should stop at.
@@ -46,9 +46,15 @@ const sidecar = (video) => {
   const project = basename(out) === "out" && existsSync(join(out, "..", "src")) ? dirname(out) : side.project;
   return { ...side, src: existsSync(`${name}.src`) ? `${name}.src` : null, project: project && existsSync(project) ? project : null };
 };
-// The source it was rendered from: [path in src/, text] for each .ts(x), in folders too.
-const sourcesOf = (side) =>
-  side?.src ? readdirSync(side.src, { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(side.src, f), "utf8")]) : [];
+// The source it was rendered from: [path in src/, text] for each .ts(x), in folders too. Plain files inside it only:
+// these are sent and read to answer, and a link there (to a file or a folder) could point anywhere.
+export const sourcesOf = (side) => {
+  if (!side?.src) return [];
+  const root = realpathSync(side.src) + sep;
+  return readdirSync(side.src, { recursive: true })
+    .filter((f) => /\.tsx?$/.test(f) && lstatSync(join(side.src, f)).isFile() && realpathSync(join(side.src, f)).startsWith(root))
+    .map((f) => [f, readFileSync(join(side.src, f), "utf8")]);
+};
 // The questions asked with ? and their answers, a JSON a line; a broken line is skipped. The file is this video's own,
 // so every line is about it, also those from before it was moved (the path in them is the old one).
 const qaOf = (video) => {
@@ -140,9 +146,10 @@ export async function send(video, { project, title } = {}) {
   const meta = { title: title || memo.title || basename(stem(video)), project: project ?? memo.project ?? "" };
   const files = [[video, basename(video)]];
   for (const [f] of sourcesOf(side)) files.push([join(side.src, f), `src/${f}`]);
-  for (const f of ["reader.md", "checks.json"]) if (side?.project && existsSync(join(side.project, f))) files.push([join(side.project, f), f]);
+  for (const f of ["reader.md", "checks.json"]) if (side?.project && lstatSync(join(side.project, f), { throwIfNoEntry: false })?.isFile()) files.push([join(side.project, f), f]);
   const qa = qaOf(video);
-  const qaMd = join(tmpdir(), `steps-qa-${process.pid}.md`);
+  const qaDir = mkdtempSync(join(tmpdir(), "steps-qa-"));
+  const qaMd = join(qaDir, "qa.md");
   if (qa.length) {
     writeFileSync(qaMd, `# 見ながらの問答\n\n${qa.map((e) => `## ${e.step} 歩目${e.scene ? `（${e.scene}）` : ""}：${e.q}\n\n${e.a}\n`).join("\n")}`);
     files.push([qaMd, "qa.md"]);
@@ -174,7 +181,7 @@ export async function send(video, { project, title } = {}) {
     writeFileSync(memoFile, JSON.stringify({ id: r.id, ...meta, view: r.view }, null, 2) + "\n");
     return r;
   } finally {
-    rmSync(qaMd, { force: true });
+    rmSync(qaDir, { recursive: true, force: true });
   }
 }
 
@@ -252,6 +259,14 @@ function demo() {
     linkVideo(v, join(tmp, "view"));
     linkVideo(v, join(tmp, "view")); // again: the link is replaced
     if (readFileSync(v, "utf8") !== "video" || readFileSync(join(tmp, "view", "v.mp4"), "utf8") !== "video") throw new Error("linkVideo");
+    const src = join(tmp, "v.src");
+    mkdirSync(join(src, "sub"), { recursive: true });
+    mkdirSync(join(tmp, "outside"));
+    for (const f of ["A.tsx", "sub/B.ts", "outside/secret.ts"]) writeFileSync(join(f.startsWith("outside") ? tmp : src, f), f);
+    symlinkSync(join(tmp, "outside", "secret.ts"), join(src, "leak.ts"));
+    symlinkSync(join(tmp, "outside"), join(src, "dirlink"));
+    const got = sourcesOf({ src }).map(([f]) => f).sort().join(" ");
+    if (got !== ["A.tsx", join("sub", "B.ts")].join(" ")) throw new Error(`sourcesOf: ${got}`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -534,7 +549,7 @@ function term(video) {
     let bol = true; // at the start of a line: a tool's line goes on its own
     const out = (t) => t && (process.stdout.write(t), (bol = t.endsWith("\n")));
     child = spawn(process.env.STEPS_CLAUDE ?? "claude", [
-      "-p", "--model", process.env.STEPS_MODEL ?? "sonnet", "--effort", "low", "--append-system-prompt", HOW,
+      "-p", "--restricted", "--model", process.env.STEPS_MODEL ?? "sonnet", "--effort", "low", "--append-system-prompt", HOW,
       "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk", "--add-dir", dir, ...(side?.project ? ["--add-dir", side.project] : []),
       "--settings", '{"disableAllHooks": true}', "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
       "--output-format", "stream-json", "--include-partial-messages", "--verbose",

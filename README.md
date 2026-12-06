@@ -29,8 +29,16 @@ done, it reads your questions and answers and tells the original work what you l
   (Ghostty, Rex, WezTerm, kitty) or timg. In T3 Code, the agent opens the browser version in the
   preview pane.
 
-Everything stays on your machine in `~/.explain-video/<date>-<topic>/`: the Remotion source, the
-mp4, a copy of the source it was rendered from, and the Q&A. Delete a folder when you no longer need it.
+What it makes stays in `~/.explain-video/<date>-<topic>/`: the Remotion source, the mp4, a copy of
+the source it was rendered from, and the Q&A. Delete a folder when you no longer need it.
+
+### What leaves your machine
+
+- `?` runs `claude -p`, which sends your question, the frame, and what it reads in the topic folder
+  (the scene's TSX, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code
+  session does. It can only read (`--restricted`, Read/Grep/Glob, the topic folder).
+- `P` uploads the mp4, its TSX, `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you set. Nothing
+  is sent without it. Don't put secrets in those files.
 
 ## Requirements
 
@@ -47,7 +55,7 @@ Questions use your Claude usage.
 
 ```sh
 git clone https://github.com/mh-mobile/explain-video.git ~/explain-video
-ln -s ~/explain-video ~/.claude/skills/explain-video
+mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-video
 ```
 
 Then type `/explain-video` with a topic in a new Claude Code session. The first run installs Remotion
