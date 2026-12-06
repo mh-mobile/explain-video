@@ -90,7 +90,7 @@ function play(n) {
 
 // Going back shows where the previous step stopped, without playing it again.
 function back() {
-  if (step <= 1) return;
+  if (step <= 1) return show();
   step -= 1;
   v.pause();
   v.currentTime = Math.min(endOf(step), v.duration);
@@ -119,11 +119,19 @@ addEventListener("keydown", (e) => {
 });
 window.go = play;
 
-v.addEventListener("loadedmetadata", () => {
+// #n (1, 2, …) shows where step n stops: on opening, and when the URL's #n is changed. Else the first step plays.
+function fromHash() {
   const n = Number(location.hash.slice(1));
-  if (n >= 1) { step = Math.min(n, total); v.currentTime = Math.min(endOf(step), v.duration); show(); }
-  else play(1);
-}, { once: true });
+  if (!v.readyState || !Number.isInteger(n) || n < 1) return false;
+  auto = false;
+  step = Math.min(n, total);
+  v.pause();
+  v.currentTime = Math.min(endOf(step), v.duration);
+  show();
+  return true;
+}
+addEventListener("hashchange", fromHash);
+v.addEventListener("loadedmetadata", () => fromHash() || play(1), { once: true });
 </script>
 </body>
 </html>

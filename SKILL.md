@@ -10,7 +10,7 @@ disable-model-invocation: true
 題材を調べて Remotion で解説動画を作り、ユーザーに一歩ずつ送って読んでもらう。成果は、分かったことを元の作業へ返すまとめ（8）。動画と問答は、開き直せるように残す。
 以下の `<ev>` は、この SKILL.md があるフォルダー（`${CLAUDE_SKILL_DIR}`）。
 
-要るもの：Remotion の公式スキル（`remotion-best-practices`）、Node 18 以上、ffmpeg、timg（ターミナルで見るとき）。
+要るもの：Remotion の公式スキル（`remotion-best-practices`）、Node 18.17 以上、ffmpeg、timg（ターミナルで見るとき）、Claude Code の `claude`（`?` の質問に答える）、curl（`P` で ArtiTail に送る）。
 Remotion の書き方は公式スキルに従う。ここに書くのは、**解説動画として何をどう見せるか**と、作ったあとの読み方だけ。
 
 ## 0. 置き場所
@@ -25,8 +25,8 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 
 - **題材のフォルダー** `~/.explain-video/<YYYY-MM-DD>-<題材の短い英語名>/`（日付は `date +%F`、名前は小文字の英数字とハイフン）。`mkdir`（`-p` なし）で作り、もうあれば `-2`、`-3` と付ける。作ったら `cp -R <ev>/template/. <フォルダー>` で雛形を写す。
   - 雛形の `src/parts.tsx` は、`series()`（場面を並べ、区切りを返す）と、字幕などの部品。題材ごとの写しなので、自由に直してよい。ほかの題材のファイルは import しない（直したときに、古い題材が壊れる）。
-  - 作業はすべてこのフォルダーの中で行う。今いるリポジトリや roamrun-video には作らない。
-  - この会話で作っていないフォルダーには書かない。直してと言われたときだけ書く。
+  - 作業はすべてこのフォルダーの中で行う。今いるリポジトリには作らない。
+  - この会話で作っていないフォルダーには書かない。直してと言われたときだけ書く。ただし、前の動画をブラウザ版で開くときの `out/view/`（6）は作ってよい。
 - 動画は残す。消すのはユーザー（題材のフォルダーごと消せばよい）。
 - 前の動画を見たいと言われたら、`ls -t ~/.explain-video/*/out/*.mp4` で探し、6 の方法で開く。描画し直さない。
 - Remotion を上げるときは、土台で `npx remotion upgrade` し、上がった版を `<ev>/base/package.json` にも写す（写さないと、新しく作る土台が古い版になる）。古い題材は描画し直せなくなることがあるが、mp4 と `.src/` が残っている。
@@ -39,6 +39,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 
 - コードは今読んで確かめる。会話の記憶だけで書かない。基準にしたコミットを控える。
 - 動かして確かめたことは、`<フォルダー>/checks.json` に、コマンドと、出るはずの文字列で残す（`{"checks":[{"name","cmd","expect":[…]}]}`）。コマンドは題材のフォルダーから動くように書く。描画の前に全部動かして通す。
+- `checks.json` と `reader.md` は ArtiTail に送られるので、秘密（トークン、パスワード、外に出せない値）を書かない。
 - 調べるために clone したものやビルドの出力は `<フォルダー>/repos/` に置く。大きいので、8 で消すかを尋ねる。
 - 確かめていないこと（報告の推測、読んだだけの動き）は、画面で「推測」「未確認」と分かるようにする。確かめたように見せない（#281 の動画では、試していない IPv6 を「✓ 受け付けた」と描いて作り直した）。
 
@@ -70,9 +71,12 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 - 場面ごとに最後のフレームを静止画にして、自分で見る。字幕が切れていないか、重なっていないか、「推測」の印があるかを見る。**mp4 を作る前に**ここで直す。まとめ（bundle）を先に 1 回作ると、1 枚 1〜2 秒で済み、土台にキャッシュも残らない。
 
   ```sh
-  npx remotion bundle src/index.ts --out-dir=<scratchpad>/bundle --bundle-cache=false
-  npx remotion still <scratchpad>/bundle <id> <scratchpad>/<場面>.png --frame=<to - 1>
+  npx remotion bundle src/index.ts --out-dir=<scratchpad>/bundle --public-dir="$PWD/public" --bundle-cache=false
+  node -e 'require("@remotion/renderer").selectComposition({serveUrl: process.argv[1], id: process.argv[2]}).then((c) => c.props.scenes.forEach((s, i, a) => console.log(s.name, (a[i + 1]?.from ?? s.to) - 1)))' <scratchpad>/bundle <id>
+  npx remotion still <scratchpad>/bundle <id> <scratchpad>/<場面>.png --frame=<その場面のフレーム>
   ```
+
+  2 行目は、場面ごとに「名前 フレーム」を出す。フレームは次の場面の `from - 1`（最後の場面は `to - 1`）。`to - 1` は次の場面へのフェードの途中で、ほとんど次の場面が写る。`--public-dir` は絶対パスで渡す（`public` だけだと土台の `public/` になる）。
 
   TSX を直したら、まとめから作り直す。
 
@@ -86,21 +90,21 @@ mp4 の名前はフォルダー名にする（ビューアーは mp4 の名前�
 mp4 の横に `.steps.json`（場面の区切り、フォルダーの場所）と `.src/`（描画したときの `src/` の写し）ができる。
 「no props.scenes」と出たら、3 の区切りを渡し忘れている。
 
-描画したら、ArtiTail に送るときの題名と project を、mp4 の横の `<フォルダー名>.artitail.json` に書いておく（`{"title": "diagwalk PR #5：P で ArtiTail に送る", "project": "diagwalk"}`。project の決め方は「ArtiTail に送る」の章）。ユーザーがビューアーで最初に `P` を押したときから、この題名と project で送られる。
+描画したら、ArtiTail に送るときの題名と project を、mp4 の横の `<フォルダー名>.artitail.json` に書いておく。なければ `{"title": "diagwalk PR #5：P で ArtiTail に送る", "project": "diagwalk"}` の形で作る（project の決め方は「ArtiTail に送る」の章）。もうあれば（前に送った）、`id` は残し、`title` と `project` だけを直す。ユーザーがビューアーで最初に `P` を押したときから、この題名と project で送られる。
 
 ## 6. 見せる
 
-- **端末の Claude Code / Codex から**：`<ev>/beside <mp4 の絶対パス>`。tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。終了コード 1 なら開けていないので、表示された 1 行を打ってもらう。
-- **T3 Code から**（端末がないので beside は 1 で終わる）：ブラウザ版をプレビュー欄に開く。
+- まず `<ev>/beside <mp4 の絶対パス>`。tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。
+- 終了コード 1 なら開けていない。プレビュー欄のツール（`preview_open` など）があれば T3 Code の中なので、ブラウザ版をプレビュー欄に開く。なければ端末から使われているので、表示された 1 行を打ってもらう。
 
   ```sh
   node <ev>/steps.mjs <mp4> <フォルダー>/out/view
-  cd <フォルダー>/out/view && npx -y http-server -p 8765 -c-1 -a 127.0.0.1 --silent   # バックグラウンドで。動画の早送りに Range が要る
+  cd <フォルダー>/out/view && npx -y http-server -p 0 -c-1 -a 127.0.0.1   # バックグラウンドで。動画の早送りに Range が要る
   ```
 
-  `http://127.0.0.1:8765/` をプレビュー欄で開く。サーバーは止まるまでの時間に上限があるので、止まったら起動し直す。
+  `-p 0` で空いているポートを使う。出力の `Available on:` にある `http://127.0.0.1:<ポート>/` をプレビュー欄で開き、タブの題名が歩数（`… 1 / 33` の形）になっているかを見る（ほかのサーバーを開いていないか）。サーバーは止まるまでの時間に上限があるので、止まったら起動し直す。8 で問答を読み終えたら、サーバーを止める。
 
-伝えるのは、キー（→ / クリック 次へ、← 前へ、r もう一度、`a` 自動再生（もう一度 `a` で止まる）、`<` `>` 速さ（0.5〜2 倍。ターミナルでは Ghostty・Rex などだけ）、ターミナルでは `?` 質問、`P` ArtiTail へ送る、q 終わる）と、`?` の質問はこのエージェントの利用枠を使うこと。動画の中身を会話に書き直さない。
+伝えるのは、キー（→ / クリック 次へ、← 前へ、r もう一度、`a` 自動再生（もう一度 `a` で止まる）、`<` `>` 速さ（0.5〜2 倍。ターミナルでは Ghostty・Rex などだけ）、ターミナルでは `?` 質問、`P` ArtiTail へ送る、q 終わる）と、`?` の質問には `claude -p` が答えるので、Claude の利用枠を使うこと（Codex から開いたときも同じ）。動画の中身を会話に書き直さない。
 
 ## 7. 「ここ」と言われたら
 
@@ -133,9 +137,7 @@ node <ev>/steps.mjs --send <mp4> <project> "<題名>"
 ## この道具を直すとき
 
 - `base/`：土台の package.json と tsconfig.json。`template/`：題材のフォルダーの雛形（tsconfig.json、`src/index.ts`、`src/parts.tsx`）。Root.tsx は題材ごとに書くので、雛形にはない。
-- `node <ev>/steps.mjs --self-test`（一歩の区切り、場面の求め方、コンポーネントの切り出し、コンポジションのファイルの求め方）。
+- `node <ev>/steps.mjs --self-test`（一歩の区切り、場面の求め方、コンポーネントの切り出し、コンポジションのファイルの求め方、mp4 の名前、ページへの埋め込み、ArtiTail の URL、動画へのリンク）。
 - render.mjs は、題材のフォルダーへ移ってから描画する。Remotion は、作業フォルダーから上にたどって最初の package.json の横（土台の `node_modules/.remotion`）にブラウザーを置くので、ほかの場所で動かすと、そこにもう一度ダウンロードする。まとめのキャッシュは入口のファイルごとに約 250 MB できるので、作らない。
 - キー操作は tmux で確かめられる（`tmux send-keys` と `~/.cache/steps/…/state.json`）。画質は Ghostty で見る。届いたキーは `STEPS_KEYLOG=<file>` で記録できる。Ghostty の AppleScript の `input text` は ESC を空白に変えるので、矢印キーの試験には使えない。
-- kitty の画像で描けるか（Ghostty・Rex・WezTerm・kitty）は、端末の名前ではなく、起動時に端末へ尋ねて決める（`a=q` と、その後の `ESC[c` の返事）。描くときは steps.mjs が自分で書き出す。timg は kitty で描くたびに端末へ問い合わせ、そのたびに端末のモードを保存して戻し、間に押されたキーを捨てる（timg の `src/term-query.cc`）。Ghostty では矢印が `^[[C` と出て効かなくなった。timg を使うのは文字表示と iTerm だけで、描き方と背景色（`-b black`）を渡して問い合わせをさせない。
-
-これまでの解説動画（#281 など）は `/Users/mh/work/roamrun-video` の `out/` にある。書き方の例として読んでよいが、そこには作らない。
+- kitty の画像で描けるか（Ghostty・Rex・WezTerm・kitty）は、端末の名前ではなく、起動時に端末へ尋ねて決める（`a=q` と、その後の `ESC[c` の返事）。描くときは steps.mjs が自分で書き出す。timg は kitty で描くたびに端末へ問い合わせ、そのたびに端末のモードを保存して戻し、間に押されたキーを捨てる（timg の `src/term-query.cc`）。Ghostty では矢印が `^[[C` と出て効かなくなった。timg を使うのは文字表示と iTerm だけで、描き方と背景色（`-b black`）を渡して問い合わせをさせない。timg にはコマを ffmpeg が切り出して渡す（timg の `--frame-offset` は先頭から読むので、後ろの一歩ほど遅い）。

@@ -5,12 +5,14 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 [ $# -eq 1 ] || { echo "usage: beside <video.mp4>" >&2; exit 2; }
-video=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
+[ -f "$1" ] || { echo "動画がない：$1" >&2; exit 2; }
+dir=$(cd "$(dirname "$1")" && pwd -P)
+video=$dir/$(basename "$1")
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 # The new pane starts with the terminal's environment, not ours: pass on PATH (to find node, ffmpeg, timg, claude)
 # and what steps.mjs reads.
 set -- node "$here/steps.mjs" --term "$video"
-for name in $(env | sed -nE 's/^(STEPS_[A-Za-z0-9_]*|TIMG_PIXELATION|CLAUDE_CONFIG_DIR)=.*/\1/p' | sort -u); do
+for name in $(env | sed -nE 's/^(STEPS_[A-Za-z0-9_]*|TIMG_PIXELATION|CLAUDE_CONFIG_DIR|ARTITAIL_URL)=.*/\1/p' | sort -u); do
     set -- "$name=$(printenv "$name")" "$@"
 done
 for name in LANG LC_ALL LC_MESSAGES; do
@@ -20,15 +22,20 @@ for name in LANG LC_ALL LC_MESSAGES; do
 done
 set -- env "PATH=$PATH" "$@"
 
+# Not exec: if the split fails, the one line below is printed.
 if [ -n "${TMUX:-}" ]; then
-    exec tmux split-window -h -- "$@"
-fi
-if [ -n "${REX_BLOCK:-}" ] && command -v rex >/dev/null 2>&1; then
-    exec rex split -b "$REX_BLOCK" --split=right -- "$@"
-fi
-line=""
-for a; do line="$line $(q "$a")"; done
-if [ "${TERM_PROGRAM:-}" = ghostty ] && command -v osascript >/dev/null 2>&1; then
+    # An argument ending in ";" would end the tmux command, so that ";" gets a backslash, which tmux removes (as diagwalk's beside).
+    for a; do
+        case "$a" in *";") a="${a%;}\\;" ;; esac
+        set -- "$@" "$a"
+        shift
+    done
+    tmux split-window -h -- "$@" && exit 0
+elif [ -n "${REX_BLOCK:-}" ] && command -v rex >/dev/null 2>&1; then
+    rex split -b "$REX_BLOCK" --split=right -- "$@" && exit 0
+elif [ "${TERM_PROGRAM:-}" = ghostty ] && command -v osascript >/dev/null 2>&1; then
+    line=""
+    for a; do line="$line $(q "$a")"; done
     # The agent's window is found through the nearest parent that has a terminal (tty)
     p=$$
     while [ "$p" -gt 1 ]; do

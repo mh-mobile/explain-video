@@ -160,7 +160,7 @@ export type SceneSpan = { readonly name: string; readonly from: number; readonly
 
 // Scenes joined by short fades: the component and its length in frames.
 export const series = (scenes: readonly (readonly [string, number, React.FC])[]) => {
-  const Series: React.FC<{ readonly scenes?: readonly SceneSpan[] }> = () => {
+  const Series: React.FC<{ readonly scenes: readonly SceneSpan[] }> = () => {
     const { fps } = useVideoConfig();
     const t = linearTiming({ durationInFrames: Math.round(FADE * fps) });
     return (
