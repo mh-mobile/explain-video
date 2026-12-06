@@ -14,16 +14,19 @@
 
 読み終えたら、エージェントが問答を読んで、分かったことを元の作業に返します。
 
+スキルとビューアーは日本語です。HTML の解説ページを作る [explain-html](https://github.com/mh-mobile/explain-html) もあります。
+
 ![ブラウザ版のビューアーで、解説動画の 32 歩のうち 12 歩目に止めたところ](docs/screenshot.png)
 
 ## できること
 
-- **一歩ずつ送る。** `→` かクリックで次の一歩（字幕 1 行）、`←` で前、`r` でもう一度、`a` で自動再生、`<` `>` で速さ（0.5〜2 倍）、`q` で終わる。
-- **その場で質問する。** ターミナル版で `?` を押すと、今の一歩について質問できます。答えるのは `claude -p` です。止まっている画面、場面の TSX、題材の記録（`reader.md`、`checks.json`）を読んで答えます。問答は動画の横に残ります。
-- **ArtiTail に送る。** `P` を押すと、動画、TSX、記録、問答を [ArtiTail](https://github.com/mh-mobile/artitail) に送ります。2 回目からは同じ成果物の新しい版になります。
-- **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。T3 Code では、エージェントがブラウザ版をプレビュー欄に開きます。
+- **一歩ずつ送る。** `→` かクリックで次の一歩（字幕 1 行）、`←` で前、`r` でもう一度、`a` で自動再生、`<` `>` で速さ（0.5〜2 倍）。
+- **その場で質問する。** `?` を押すと、今の一歩について質問できます。答えるのは `claude -p` です。止まっている画面、場面の TSX、題材の記録（`reader.md`、`checks.json`）を読んで答えます。問答は動画の横に残り、開き直しても出ます。
+- **ArtiTail に送る（任意）。** [ArtiTail](https://github.com/mh-mobile/artitail) は、自分の Tailscale のネットワークに立てる成果物のビューアーです。URL を設定してあれば、ターミナル版の `P` を 2 回か、ブラウザ版の「ArtiTail へ」で、動画、TSX、記録、問答を送ります。2 回目からは同じ成果物の新しい版になります。
+- **終えて、元の作業に返す。** ブラウザ版の「終える」で、元の作業に伝えることを書くと、ビューアーが止まり、エージェントがそこから続けます。ターミナル版は `q` で終わり、エージェントに一言伝えます。
+- **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。ブラウザ版は 127.0.0.1 の小さなサーバーで、[T3 Code](https://github.com/pingdotgg/t3code) ではエージェントがプレビュー欄に開きます。
 
-作ったものは、手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。
+作ったものは、手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。Remotion は `~/.explain-video/` に一度だけ入れます（約 750 MB。ほとんどは描画に使うヘッドレスのブラウザーです）。
 
 ### 外に出るもの
 
@@ -32,12 +35,12 @@
 
 ## 要るもの
 
-- macOS（Linux でも動くかもしれませんが、試していません）
-- [Claude Code](https://claude.com/claude-code) と、Remotion の公式スキル（`npx skills add remotion-dev/skills -g -a claude-code`）
-- Node.js 18.17 以上、ffmpeg
+- macOS。Linux は試していません（字幕に CJK の字体が要り、`open` の代わりに `xdg-open` を使います）。
+- [Claude Code](https://claude.com/claude-code)（2.1 で試しました）と、Remotion の公式スキル（`npx skills add remotion-dev/skills -g -a claude-code`）
+- Node.js 18.17 以上（22 で試しました）、ffmpeg 5 以上（`brew install node ffmpeg`）
 - kitty の画像に対応していない端末では [timg](https://github.com/hzeller/timg)
-- 会話の横に開くには tmux、Rex、Ghostty のどれか。ほかの端末では、エージェントが打つ 1 行を示します。
-- `P` で送るには、ArtiTail の URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`）と curl
+- 会話の横に開くには tmux、Rex、Ghostty のどれか（Ghostty は初回に、macOS が操作の許可を求めます）。ほかの端末では、エージェントが打つ 1 行を示します。
+- ArtiTail に送るには、その URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`。diagwalk と同じ）と curl
 
 質問には Claude の利用枠を使います。
 
@@ -50,13 +53,16 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-vide
 
 新しい Claude Code のセッションで、`/explain-video` に続けて題材を打ちます。初回は `~/.explain-video/` に Remotion を一度だけ入れます。
 
+消すときは、リンク、`~/explain-video`、`~/.explain-video/`（作った動画も入っています）、`~/.cache/steps/` を消します。
+
 Codex でも使えるはずです（試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
 ## ファイル
 
 - `SKILL.md`：エージェントが従う手順
 - `render.mjs`：動画を描画し、mp4 の横に場面の区切りと `src/` の写しを書き出す
-- `steps.mjs`：ターミナル版（`--term`）、ブラウザ版、ArtiTail への送信（`--send`）。`node steps.mjs --self-test` で自己テストを流せます。
+- `steps.mjs`：ターミナル版（`--term`）、ブラウザ版（`--serve`）、ArtiTail への送信（`--send`）。`node steps.mjs --self-test` で自己テストを流せます。
+- `artitail.mjs`：ArtiTail に送る（explain-html と同じファイル）
 - `viewer.html`：ブラウザ版のビューアー
 - `beside`：会話の横にビューアーを開く
 - `base/`：Remotion の土台

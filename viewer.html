@@ -13,6 +13,33 @@
   button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
   #pos { font-variant-numeric: tabular-nums; }
   .hint { margin-left: auto; opacity: .6; }
+  /* Served by steps.mjs --serve: ? 質問, ArtiTail and 終える, and their panel beside the video (under it on a phone).
+     Only then: as files, the page is as it was. */
+  #served, .panel { display: none; }
+  body.served { display: grid; grid-template: "v p" minmax(0, 1fr) "n n" auto / minmax(0, 1fr) auto; }
+  body.served video { grid-area: v; height: 100%; }
+  body.served nav { grid-area: n; flex-wrap: wrap; }
+  body.served #served { display: flex; gap: 8px; flex-wrap: wrap; }
+  body.served button:disabled { opacity: .5; cursor: default; }
+  body.served .panel.open { grid-area: p; display: flex; flex-direction: column; gap: 8px; width: 380px; min-height: 0; padding: 12px; background: #111; border-left: 1px solid #333; }
+  .panel textarea { box-sizing: border-box; width: 100%; min-height: 72px; resize: vertical; padding: 8px; border: 1px solid #444; border-radius: 8px; background: #1a1a1a; color: #eee; font: inherit; font-size: 16px; } /* iOS zooms in below 16px */
+  .panel .row { display: flex; gap: 8px; justify-content: flex-end; }
+  .panel .what { font-size: 12px; opacity: .7; }
+  button.primary { background: #2563eb; }
+  /* Only the log scrolls: the question box stays in sight */
+  .log { flex: 1; min-height: 0; overflow: auto; margin: 0 -12px -12px; padding: 0 12px 12px; border-top: 1px solid #333; }
+  .turn { margin-top: 12px; padding: 10px 12px; border: 1px solid #333; border-radius: 10px; }
+  .turn .where { font-size: 12px; opacity: .6; }
+  .q { font-weight: 600; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #2563eb33; white-space: pre-wrap; }
+  .q, .a { overflow-wrap: anywhere; } /* a long path or URL would push the panel wider than a phone */
+  .a { margin-top: 8px; line-height: 1.6; white-space: pre-wrap; }
+  .tool { font-size: 12px; opacity: .55; }
+  .panel a { color: #60a5fa; word-break: break-all; }
+  @media (max-width: 700px) {
+    body.served { grid-template: "v" minmax(0, 1fr) "p" auto "n" auto / minmax(0, 1fr); }
+    body.served .panel.open { width: auto; max-height: 55vh; border-left: 0; border-top: 1px solid #333; }
+    body.served .hint { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -27,13 +54,32 @@
   <button id="faster" aria-label="速く">&gt;</button>
   <span id="pos"></span>
   <span class="hint">クリック / → 次へ　← 前へ　R もう一度　A 自動再生　&lt; &gt; 速さ</span>
+  <span id="served">
+    <button id="ask" title="この一歩について質問する（?）">? 質問</button>
+    <button id="talk" title="これまでの問答を開く・閉じる">問答（0）</button>
+    <button id="send" title="ArtiTail へ送る">ArtiTail へ</button>
+    <button id="end" title="見終えて、元の会話に戻る">終える</button>
+  </span>
 </nav>
+<div class="panel" id="askp">
+  <div class="what" id="what"></div>
+  <textarea id="q" aria-label="質問" placeholder="この一歩について質問（⌘↩ で送る、esc で閉じる）"></textarea>
+  <div class="row"><button class="close">閉じる</button><button class="primary" id="go">聞く</button></div>
+  <div class="log" id="log" aria-live="polite"></div>
+</div>
+<div class="panel" id="donep">
+  <div class="what">見終えたら、ここで閉じる。書いたことは、元の会話のエージェントに届く（なくてもよい）</div>
+  <textarea id="back" aria-label="元の作業に伝えること" placeholder="元の作業に伝えたいこと（分かったこと、直してほしい所など）"></textarea>
+  <div class="row"><button class="close">やめる</button><button class="primary" id="finish">メインに送って閉じる</button></div>
+</div>
 <script>
 // Step n (1-based) plays from stop n-1 (or 0) to stop n, then pauses. Step stops.length+1 plays to the end.
 const STOPS = __STOPS__;
 // From render.mjs, when the video was rendered with it: { fps, scenes: [{ name, from, to }] } in frames,
 // and the scenes' headings ({ name: heading }) from steps.mjs. Else null.
 const SIDE = __SIDE__;
+// The server's, when steps.mjs --serve made the page (asking, sending and 終える go to it); null as files.
+const TOKEN = __TOKEN__;
 const sceneAt = (t) => SIDE?.scenes?.findLast((c) => c.from <= Math.round(t * SIDE.fps))?.name ?? null;
 const v = document.getElementById("v");
 const total = STOPS.length + 1;
@@ -59,6 +105,16 @@ function show() {
   document.getElementById("pos").textContent = label;
   document.title = label;
   history.replaceState(null, "", `#${step}`);
+  onStep();
+}
+let onStep = () => {};
+
+// Shows where step n stops, paused there.
+function stand(n) {
+  step = Math.min(Math.max(n, 1), total);
+  v.pause();
+  v.currentTime = Math.min(endOf(step), v.duration);
+  show();
 }
 
 // Every stop lies in a still stretch of at least 0.6 s, so timeupdate's ~0.25 s lateness doesn't show at 1×.
@@ -76,7 +132,7 @@ v.addEventListener("ended", () => { auto = false; show(); });
 
 // Stopping shows where the step on screen stops, as the steps do.
 function toggleAuto() {
-  if (auto) { auto = false; v.pause(); v.currentTime = Math.min(endOf(step), v.duration); show(); return; }
+  if (auto) { auto = false; stand(step); return; }
   auto = true;
   play(step < total ? step + 1 : 1);
 }
@@ -91,10 +147,7 @@ function play(n) {
 // Going back shows where the previous step stopped, without playing it again.
 function back() {
   if (step <= 1) return show();
-  step -= 1;
-  v.pause();
-  v.currentTime = Math.min(endOf(step), v.duration);
-  show();
+  stand(step - 1);
 }
 
 // Moving by hand stops playing to the end, and goes on from the step it had reached.
@@ -111,6 +164,7 @@ document.getElementById("faster").onclick = () => pace(1);
 pace(0);
 v.onclick = next;
 addEventListener("keydown", (e) => {
+  if (e.isComposing || e.target.closest?.("textarea")) return; // typing a question
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }
   else if (e.key === "ArrowLeft") prev();
   else if (e.key === "r" || e.key === "R") again();
@@ -124,14 +178,149 @@ function fromHash() {
   const n = Number(location.hash.slice(1));
   if (!v.readyState || !Number.isInteger(n) || n < 1) return false;
   auto = false;
-  step = Math.min(n, total);
-  v.pause();
-  v.currentTime = Math.min(endOf(step), v.duration);
-  show();
+  stand(n);
   return true;
 }
 addEventListener("hashchange", fromHash);
 v.addEventListener("loadedmetadata", () => fromHash() || play(1), { once: true });
+
+if (TOKEN) {
+  document.body.classList.add("served");
+  const $ = (id) => document.getElementById(id);
+  const post = (path, body, signal) => fetch(`/__explain/${path}`, { method: "POST", signal, headers: { "content-type": "application/json", "x-explain-token": TOKEN }, body: JSON.stringify(body) });
+  // 403: the server was started again, with another token
+  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。ページを読み込み直してください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
+  const why = (e) => (e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message);
+  // The keys only, the words on hover: with the four buttons, the long hint would push them to a second line
+  const hint = document.querySelector(".hint");
+  Object.assign(hint, { title: `${hint.textContent}　? 質問`, textContent: "→ ← R A < > ?" });
+  const panels = [$("askp"), $("donep")];
+  const open = (p) => panels.forEach((x) => x.classList.toggle("open", x === p));
+  const isOpen = (p) => p.classList.contains("open");
+  const named = (scene) => (scene ? (SIDE?.headings?.[scene] ? `${SIDE.headings[scene]}（${scene}）` : scene) : "");
+  const at = (n, scene) => `${n} / ${total} 歩目${scene ? `・${named(scene)}` : ""}`;
+
+  // The step on screen, for the agent ("ここ"): told once it has stayed there a moment.
+  let told = 0;
+  let timer = null;
+  onStep = () => {
+    $("what").textContent = `${at(step, state.scene)}について`;
+    clearTimeout(timer);
+    timer = setTimeout(() => step !== told && post("here", { step: (told = step) }).catch(() => {}), 300);
+  };
+
+  // A question and its answer as one box, the newest on top. Text only, never HTML: the answer is another program's.
+  const div = (className, textContent = "") => Object.assign(document.createElement("div"), { className, textContent });
+  const log = $("log");
+  const count = () => ($("talk").textContent = `問答（${log.querySelectorAll(".kept").length}）`);
+  const add = (where, ...parts) => {
+    const t = div("turn");
+    t.append(...(where ? [div("where", where)] : []), ...parts);
+    log.prepend(t);
+    log.scrollTop = 0;
+    return t;
+  };
+  // What the agent read, a line each （Read x）: dimmed, apart from the answer. Only its tools: a line of the answer
+  // may well be in brackets too.
+  const TOOL = /^（(Read|Grep|Glob) .*）$/;
+  const answer = (ad, s) => ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", TOOL.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l.replace(/ \/\S*\//, " ") }) : l])); // a file by its name
+  // The questions asked about this video before, oldest first so the newest ends on top
+  post("qa", {}).then((r) => (r.ok ? r.json() : [])).then((qa) => {
+    for (const e of qa) {
+      const ad = div("a");
+      answer(ad, e.a);
+      add(at(e.step, e.scene), div("q", e.q), ad).classList.add("kept");
+    }
+    count();
+  }).catch(() => {});
+
+  let asking = null;
+  const ask = async () => {
+    const q = $("q").value.trim();
+    if (!q) return;
+    asking?.abort(); // asking again stops the last answer
+    asking = new AbortController();
+    $("q").value = "";
+    const ad = div("a", "…");
+    const t = add(at(step, state.scene), div("q", q), ad);
+    try {
+      const r = await post("ask", { step, q }, asking.signal);
+      if (!r.ok) throw failed(r);
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let s = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        s += dec.decode(value, { stream: true });
+        answer(ad, s);
+      }
+      // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then)
+      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) t.classList.add("kept");
+      count();
+    } catch (e) {
+      if (e.name === "AbortError") ad.append("\n（次の質問で止めました。残していません）");
+      else ad.textContent = `聞けませんでした：${why(e)}`;
+    }
+  };
+  // About where this step stops, as in the terminal: the picture the agent is shown.
+  const openAsk = () => {
+    auto = false;
+    stand(step);
+    open($("askp"));
+    $("q").focus();
+  };
+  $("ask").onclick = openAsk;
+  $("go").onclick = ask;
+  $("talk").onclick = () => open(isOpen($("askp")) ? null : $("askp"));
+  $("end").onclick = () => { open(isOpen($("donep")) ? null : $("donep")); $("back").focus(); };
+  document.querySelectorAll(".panel .close").forEach((b) => (b.onclick = () => open(null)));
+  $("q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); ask(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") open(null);
+    else if (e.key === "?" && !e.target.closest?.("textarea")) { e.preventDefault(); openAsk(); } // not typed into the box
+  });
+
+  // The result in the log, not on the button: a URL or an error is too long for it
+  $("send").onclick = async () => {
+    if (!confirm("この動画と、ここでの問答を ArtiTail に送りますか？\n前に送っていれば、同じ成果物の新しい版になります。")) return;
+    open($("askp"));
+    const said = div("a", "ArtiTail に送っています…");
+    add("", said);
+    const button = Object.assign($("send"), { disabled: true, textContent: "送っています…" });
+    try {
+      const r = await post("send", {});
+      const x = await r.json().catch(() => ({}));
+      if (!r.ok) throw x.error ? new Error(x.error) : failed(r);
+      // A link only to http(s)
+      let link = String(x.view);
+      try { if (/^https?:$/.test(new URL(link).protocol)) link = Object.assign(document.createElement("a"), { href: link, target: "_blank", rel: "noopener", textContent: link }); } catch {}
+      said.replaceChildren(`ArtiTail に送りました（v${x.version}）：`, link);
+    } catch (e) {
+      said.textContent = `送れませんでした：${why(e)}`;
+    }
+    Object.assign(button, { disabled: false, textContent: "ArtiTail へ" });
+  };
+
+  // Done watching: what to tell the conversation goes to <video>.return.md, and the server stops. The agent that
+  // started it hears it end and reads that, with the questions.
+  $("finish").onclick = async () => {
+    const said = $("donep").querySelector(".what");
+    try {
+      const r = await post("finish", { text: $("back").value });
+      const x = r.ok ? {} : await r.json().catch(() => ({}));
+      if (!r.ok) throw x.error ? new Error(x.error) : failed(r);
+      // Only the message is left: nothing here works any more
+      $("donep").replaceChildren(div("a", "閉じました。元の会話に戻ってください（エージェントがまとめに入ります）。\nこのタブは閉じてかまいません。"));
+      document.querySelectorAll("#served button, .panel button").forEach((b) => (b.disabled = true));
+    } catch (e) {
+      said.textContent = `閉じられませんでした：${why(e)}`;
+    }
+  };
+}
 </script>
 </body>
 </html>

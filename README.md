@@ -14,23 +14,28 @@ done, it reads your questions and answers and tells the original work what you l
 
 ![The browser viewer stopped at step 12 of 32 of an explainer video](docs/screenshot.png)
 
-> The skill and the viewer are written in Japanese.
+> The skill and the viewer are written in Japanese. Its sibling [explain-html](https://github.com/mh-mobile/explain-html)
+> makes an interactive HTML page instead.
 
 ## What you can do
 
 - **Step through the video.** `→` or a click goes to the next step (one caption line), `←` back,
-  `r` replays the step, `a` plays on its own, `<` `>` change the speed (0.5–2×), `q` quits.
-- **Ask where you are.** In the terminal viewer, `?` asks about the current step. `claude -p` answers,
-  reading the frame, the scene's TSX and the topic's records (`reader.md`, `checks.json`).
-  Questions and answers are saved next to the video.
-- **Send to ArtiTail.** `P` sends the video, its TSX, the records and your Q&A to
-  [ArtiTail](https://github.com/mh-mobile/artitail). Sending again adds a version.
+  `r` replays the step, `a` plays on its own, `<` `>` change the speed (0.5–2×).
+- **Ask where you are.** `?` asks about the current step. `claude -p` answers, reading the frame, the
+  scene's TSX and the topic's records (`reader.md`, `checks.json`). Questions and answers are saved
+  next to the video and come back when you open it again.
+- **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
+  artifacts that you host yourself on your Tailscale network. With its URL set, `P` twice (terminal) or
+  `ArtiTail へ` (browser) sends the video, its TSX, the records and your Q&A. Sending again adds a version.
+- **Finish and hand back.** In the browser, `終える` lets you write what to tell the original work and
+  stops the viewer; the agent picks it up from there. In the terminal, `q` quits and you tell the agent.
 - **Read it in the terminal or the browser.** The terminal viewer draws with kitty graphics
-  (Ghostty, Rex, WezTerm, kitty) or timg. In T3 Code, the agent opens the browser version in the
-  preview pane.
+  (Ghostty, Rex, WezTerm, kitty) or timg. The browser version is a small server on 127.0.0.1; in
+  [T3 Code](https://github.com/pingdotgg/t3code), the agent opens it in the preview pane.
 
 What it makes stays in `~/.explain-video/<date>-<topic>/`: the Remotion source, the mp4, a copy of
-the source it was rendered from, and the Q&A. Delete a folder when you no longer need it.
+the source it was rendered from, and the Q&A. Delete a folder when you no longer need it. Remotion
+itself is installed once in `~/.explain-video/` (about 750 MB, most of it the headless browser it renders with).
 
 ### What leaves your machine
 
@@ -42,12 +47,14 @@ the source it was rendered from, and the Q&A. Delete a folder when you no longer
 
 ## Requirements
 
-- macOS (Linux may work but is untested).
-- [Claude Code](https://claude.com/claude-code), and the official Remotion skills:
+- macOS. Linux is untested: you would need a CJK font for the captions and `xdg-open` instead of `open`.
+- [Claude Code](https://claude.com/claude-code) (tested with 2.1), and the official Remotion skills:
   `npx skills add remotion-dev/skills -g -a claude-code`.
-- Node.js 18.17+ and ffmpeg. [timg](https://github.com/hzeller/timg) for terminals without kitty graphics.
-- To open beside the conversation: tmux, Rex or Ghostty. Elsewhere the agent gives you one line to paste.
-- For `P`: an ArtiTail URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url`, and curl.
+- Node.js 18.17+ (tested with 22) and ffmpeg 5+ (`brew install node ffmpeg`).
+  [timg](https://github.com/hzeller/timg) for terminals without kitty graphics.
+- To open beside the conversation: tmux, Rex or Ghostty (macOS asks once to let it control Ghostty).
+  Elsewhere the agent gives you one line to paste.
+- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk), and curl.
 
 Questions use your Claude usage.
 
@@ -61,14 +68,17 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-vide
 Then type `/explain-video` with a topic in a new Claude Code session. The first run installs Remotion
 once into `~/.explain-video/`.
 
+To uninstall, remove the link, `~/explain-video`, `~/.explain-video/` (your videos too) and `~/.cache/steps/`.
+
 Codex should work too (untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
 
 ## Files
 
 - `SKILL.md`: the procedure the agent follows.
 - `render.mjs`: renders a composition and writes the scene boundaries and a copy of `src/` beside the mp4.
-- `steps.mjs`: the terminal viewer (`--term`), the browser version, and `--send` to ArtiTail.
+- `steps.mjs`: the terminal viewer (`--term`), the browser version (`--serve`), and `--send` to ArtiTail.
   `node steps.mjs --self-test` runs its checks.
+- `artitail.mjs`: sends files to ArtiTail (the same file as explain-html's).
 - `viewer.html`: the browser viewer. `beside`: opens the viewer next to the conversation.
 - `base/`, `template/`: the Remotion base and the starting files of each topic.
 
