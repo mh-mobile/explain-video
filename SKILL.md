@@ -35,7 +35,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
   - この会話で作っていないフォルダーには書かない。直してと言われたときだけ書く。ただし、前の動画を開いて読むと、mp4 の横に問答（`.qa.jsonl`）や `.return.md` ができる。これはよい。
 - 動画は残す。消すのはユーザー（題材のフォルダーごと消せばよい）。
 - 前の動画を見たいと言われたら、`ls -t ~/.explain-video/*/out/*.mp4` で探し、6 の方法で開く。描画し直さない。
-- Remotion を上げるときは、土台で `npx --no-install remotion upgrade` し、`package.json` と `package-lock.json` を `<ev>/base/` に写す（写さないと、新しく作る土台が古い版になる）。古い題材は描画し直せなくなることがあるが、mp4 と `.src/` が残っている。`package.json` の `overrides` の `ws` は、Remotion が固定している ws 8.21.0 の脆弱性（GHSA-37g9-w4hg-h9qr）を避けるためのもの。上げた Remotion が ws 8.23 以上を使っていれば消す（`npm ls ws` で見る）。
+- Remotion を上げるときは、土台で `npx --no-install remotion upgrade` し、`package.json` と `package-lock.json` を `<ev>/base/` に写す（写さないと、新しく作る土台が古い版になる）。古い題材は描画し直せなくなることがあるが、mp4 と `.src/` が残っている。`package.json` の `overrides` の `ws` は、Remotion が固定している ws 8.21.0 の脆弱性（GHSA-37g9-w4hg-h9qr）を避けるためのもの。上げた Remotion が ws 8.23 以上を使っていれば消す（`npm view @remotion/renderer@<版> dependencies.ws` で見る。`npm ls ws` は上書きした版を出すので、決め手にならない）。
 
 ## 1. 読み手を決める
 
@@ -104,7 +104,7 @@ mp4 の横に `.steps.json`（場面の区切り、フォルダーの場所）�
 ## 6. 見せる
 
 - プレビュー欄の道具（`preview_open`。名前だけ載っている遅延ツール `mcp__t3-code__preview_open` でもよい）があれば、T3 Code の中にいる。beside は使わず、下のブラウザ版をプレビュー欄に開く（beside は、T3 Code を起動した端末の側に開いてしまうことがある）。
-- なければ端末から使われている。`<ev>/beside <mp4 の絶対パス>` で、tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。終了コード 1 なら開けていないので、表示された 1 行を打ってもらう。2 は引数の誤りか、mp4 がない。
+- なければ端末から使われている。`<ev>/beside <mp4 の絶対パス>` で、tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。終了コード 1 なら開けていないので、表示された 1 行を打ってもらう。2 は引数の誤りか、mp4 がないか、開くのを断った動画（理由を表示する）。
 
 ブラウザ版：
 
@@ -153,11 +153,13 @@ mp4 の横の `<名前>.return.md` があれば読む。ユーザーが元の作
 頼まれたときだけ送る。ターミナル版で `P`（大文字）を 2 回、ブラウザ版で「ArtiTail へ」を押しても送れる。
 
 ```sh
-node <ev>/steps.mjs --send <mp4> <project> "<題名>"
+node <ev>/steps.mjs --send <mp4>
 ```
 
+題名と project は、5 で書いた `.artitail.json` から取る。変えるときは、そのファイルを直す（コマンドに題名を書くと、`"…"` の中のバッククォートや `$(…)` をシェルが動かす）。
+
 - 送るのは、mp4、`.src/` の TSX、`reader.md`、`checks.json`、`?` の問答（`qa.md`）。ArtiTail の「AI に聞く」は、動画からは見ている 1 コマしか読めないので、これらを根拠にする。動画は大きいので、ArtiTail の MCP ではなく、これで送る（curl）。
-- `<project>` は、題材のリポジトリの名前（diagwalk の PR なら `diagwalk`）。リポジトリの話でなければ `""`。
+- project は、題材のリポジトリの名前（diagwalk の PR なら `diagwalk`）。リポジトリの話でなければ `""`。
 - 送り先は `ARTITAIL_URL`、なければ `~/.diagwalk/artitail-url`（diagwalk と同じ。空の `ARTITAIL_URL` は、URL なしになる）。
 - id、project、題名は mp4 の横の `.artitail.json` に控え、2 回目からは同じ成果物の新しい版になる。ArtiTail で消されていれば、新しく作る。描画し直したあとにもう一度送れば、新しい版になる。
 
@@ -169,7 +171,7 @@ node <ev>/steps.mjs --send <mp4> <project> "<題名>"
   - 起動ごとに鍵を作る。`?k=<鍵>` で来た GET には、鍵を cookie（`explain-<ポート>`、HttpOnly、SameSite=Lax。Strict だと、ほかのサイトのページから開いたときに送られない）で渡し、`?k=` を除いた同じパスへ 303 で送る。cookie のない要求（ページ、mp4、POST）はすべて 403。鍵は起動している間ずっと使える（1 回きりにすると、2 つ目のブラウザーで開けない）。
   - 質問、送信、終える、消すは、さらにページに入れた合言葉（`x-explain-token`）が要る。SameSite では、127.0.0.1 のほかのポートのページを分けられないため。鍵も合言葉も、比べるのは `timingSafeEqual`。
   - どの答えにも nosniff、no-referrer、`X-Frame-Options: DENY`、CSP（ページは自分の動画と問い合わせだけ、それ以外は `sandbox`）と Content-Type を付ける。
-- mp4 の横と `~/.cache/steps/` に書くもの（`.qa.jsonl`、`.return.md`、`state.json`、消すときの書き直し）は、リンクをたどらず（`O_NOFOLLOW`）、0600 で作る。mp4 の横の `.steps.json`、`.src`、`.qa.jsonl`、`.artitail.json`、`.return.md` のどれかがリンクなら、その動画は開かない（ターミナル版、ブラウザ版、`--send`、静的なページのどれも。終了コード 2）。受け取った動画の `.qa.jsonl` を `~/.zshrc` へのリンクにしておくと、`?` で答えを残すたびに、そこへ書けた。`.src` がフォルダーでない動画と、名前のない動画（`...mp4`。キャッシュが `~/.cache` そのものになる）も開かない。
+- mp4 の横と `~/.cache/steps/` に書くもの（`.qa.jsonl`、`.return.md`、`state.json`、消すときの書き直し）は、リンクをたどらず（`O_NOFOLLOW`）、0600 で作る。mp4 の横の `.steps.json`、`.src`、`.qa.jsonl`、`.artitail.json`、`.return.md` のどれかがリンクか、（`.src` のほかが）ふつうのファイルでないなら、その動画は開かない（ターミナル版、ブラウザ版、`--send`、静的なページのどれも。終了コード 2）。受け取った動画の `.qa.jsonl` を `~/.zshrc` へのリンクにしておくと、`?` で答えを残すたびに、そこへ書けた。`.src` がフォルダーでない動画と、名前のない動画（`...mp4`。キャッシュが `~/.cache` そのものになる）も開かない。
 - 答える claude には、動画のファイルから来るもの（場面の名前、見出し、TSX、前の問答、パス）を、プロンプトの最後の JSON にまとめて渡す。前の問答は、その一歩の最後の 3 つだけ、答えは 2000 字まで。答えは 5 分で止める（`STEPS_ANSWER_SECONDS` で変えられる。試験用）。
 - `steps.mjs <mp4> <出力フォルダー>` は、サーバーなしで開ける静的なページを書き出すだけ（質問はできない）。ページには、見せるもの（場面、fps、コンポジション、見出し）だけを入れ、パスは入れない。
 - `node <ev>/steps.mjs --self-test`（一歩の区切り、場面の求め方、コンポーネントの切り出し、コンポジションのファイルの求め方、mp4 の名前、ページへの埋め込み、送るソースの一覧、ArtiTail の URL と答えの確かめ方、動画へのリンク、鍵と cookie、リンクの拒否、名前のない動画、リンクをたどらない書き込み、消す、プロンプトの JSON と前の問答の上限、書き出すページにパスがないこと）。

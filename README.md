@@ -41,7 +41,8 @@ itself is installed once in `~/.explain-video/` with `npm ci`, at the versions i
 (about 750 MB, most of it the headless browser it renders with).
 
 A video someone sent you opens only if nothing next to it (`.steps.json`, `.src`, `.qa.jsonl`,
-`.artitail.json`, `.return.md`) is a symlink: the viewers write next to the video.
+`.artitail.json`, `.return.md`) is a symlink, and the files among them are plain files: the viewers read and write
+next to the video.
 
 ### What leaves your machine
 

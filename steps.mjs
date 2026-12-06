@@ -60,26 +60,34 @@ const put = (file, text, append = false) =>
 export const sidecar = (video) => {
   named(video);
   const name = stem(resolve(video));
-  for (const f of [".steps.json", ".src", ".qa.jsonl", ".artitail.json", ".return.md"])
-    if (lstatSync(name + f, { throwIfNoEntry: false })?.isSymbolicLink()) refuse(`${name + f} はリンクなので開かない（受け取った動画なら、リンクを外してから）`);
+  for (const f of [".steps.json", ".src", ".qa.jsonl", ".artitail.json", ".return.md"]) {
+    const st = lstatSync(name + f, { throwIfNoEntry: false });
+    if (st?.isSymbolicLink()) refuse(`${name + f} はリンクなので開かない（受け取った動画なら、リンクを外してから）`);
+    // A FIFO would hang the read (the server's whole loop, for .qa.jsonl), a folder would crash it
+    if (st && f !== ".src" && !st.isFile()) refuse(`${name + f} がふつうのファイルでないので開かない`);
+  }
   const src = lstatSync(`${name}.src`, { throwIfNoEntry: false }) && `${name}.src`;
   if (src && !(statSync(src).isDirectory() && realpathSync(src).startsWith(realpathSync(dirname(name)) + sep))) refuse(`${src} がこのフォルダーの中のフォルダーでないので開かない`);
   if (!existsSync(`${name}.steps.json`)) return null;
-  const side = JSON.parse(readFileSync(`${name}.steps.json`, "utf8"));
+  let side = null;
+  try { side = JSON.parse(readFileSync(`${name}.steps.json`, "utf8")); } catch {}
+  if (!side || typeof side !== "object" || (side.scenes != null && !Array.isArray(side.scenes))) refuse(`${name}.steps.json が読めないので開かない`);
   const out = dirname(name);
   const project = basename(out) === "out" && existsSync(join(out, "..", "src")) ? dirname(out) : null;
   return { ...side, src: src || null, project };
 };
 // What the page needs of it: no paths (a page written to share would say where things are on this machine).
 export const pageSide = (side, heads) => side && { composition: side.composition, fps: side.fps, scenes: side.scenes?.map(({ name, from, to }) => ({ name, from, to })) ?? null, headings: heads };
-// The source it was rendered from: [path in src/, text] for each .ts(x), in folders too. Plain files inside it only:
-// these are sent and read to answer, and a link there (to a file or a folder) could point anywhere.
+// The source it was rendered from: [path in src/, text] for each .ts(x), in folders too. Plain files and folders only
+// (a Dirent is the entry itself, not where a link leads): these are sent and read to answer, and a link there could
+// point anywhere. Not readdirSync's recursive: it goes into linked folders (round and round, or into /usr).
 export const sourcesOf = (side) => {
   if (!side?.src) return [];
-  const root = realpathSync(side.src) + sep;
-  return readdirSync(side.src, { recursive: true })
-    .filter((f) => /\.tsx?$/.test(f) && lstatSync(join(side.src, f)).isFile() && realpathSync(join(side.src, f)).startsWith(root))
-    .map((f) => [f, readFileSync(join(side.src, f), "utf8")]);
+  const walk = (rel) => readdirSync(join(side.src, rel), { withFileTypes: true }).flatMap((d) => {
+    const f = rel ? join(rel, d.name) : d.name;
+    return d.isDirectory() ? walk(f) : d.isFile() && /\.tsx?$/.test(d.name) ? [f] : [];
+  });
+  return walk("").map((f) => [f, readFileSync(join(side.src, f), "utf8")]);
 };
 // The questions asked with ? and their answers, a JSON a line; a broken line is skipped. The file is this video's own,
 // so every line is about it, also those from before it was moved (the path in them is the old one).
@@ -197,6 +205,7 @@ export const viewerPage = (html, name, stops, side, token = null) =>
 // A link to the video in outDir, for the page beside it. Only a link is replaced: what else has the video's name
 // there may be the video itself (outDir its own folder).
 export function linkVideo(video, outDir) {
+  if (lstatSync(outDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${outDir} はリンクなので書かない`);
   mkdirSync(outDir, { recursive: true });
   const link = join(outDir, basename(video));
   const to = realpathSync(video);
@@ -214,7 +223,9 @@ export const range = (s, duration, n) => [n <= 1 ? 0 : s[n - 2], n <= s.length ?
 // One line of claude's stream-json: the text to show, with each file it reads on a line of its own, （Read x）, through
 // dim. st.answer is the answer kept: what it wrote before a tool was on the way is not the answer, and at the end
 // claude says the final text itself.
+// A line of another shape (null, a number for a path) is passed over, never thrown.
 export function relay(v, st, dim = (t) => t) {
+  if (!v || typeof v !== "object") return "";
   if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
     const t = printable(v.event.delta.text);
     st.answer += t;
@@ -223,8 +234,9 @@ export function relay(v, st, dim = (t) => t) {
   }
   if (v.type === "assistant") {
     let out = "";
-    for (const c of v.message?.content ?? []) {
-      if (c.type !== "tool_use") continue;
+    const content = v.message?.content;
+    for (const c of Array.isArray(content) ? content : []) {
+      if (c?.type !== "tool_use") continue;
       st.answer = "";
       out += `${st.bol ? "" : "\n"}${dim(`（${oneLine(`${c.name} ${c.input?.file_path ?? c.input?.pattern ?? ""}`)}）`)}\n`;
       st.bol = true;
@@ -232,7 +244,7 @@ export function relay(v, st, dim = (t) => t) {
     return out;
   }
   if (v.type !== "result") return "";
-  if (v.is_error) return `\n失敗しました：${oneLine(v.result ?? "")}`;
+  if (v.is_error) { st.failed = true; return `\n失敗しました：${oneLine(v.result ?? "")}`; }
   if (typeof v.result === "string") st.answer = printable(v.result);
   return "";
 }
@@ -280,7 +292,7 @@ export function byteRange(h, size) {
   return a < size ? [a, m[2] ? Math.min(b, size - 1) : size - 1] : false;
 }
 
-function demo() {
+async function demo() {
   const src = 'const A = 1;\nconst What: React.FC = () => (\n  <div/>\n);\n\nconst SCENES = [\n  ["What", 10.5, What],\n];\n';
   const c = componentOf([["x.tsx", src]], "What");
   if (componentOf([["x.tsx", src.replace("10.5", "length(L7, 2)")]], "What")?.comp !== "What") throw new Error("componentOf: an expression for the length");
@@ -355,6 +367,24 @@ function demo() {
     writeFileSync(join(tmp, "recv", "v.src"), "");
     refused(join(tmp, "recv", "v.mp4"), join(tmp, "recv", "v.src"));
     for (const n of ["...mp4", "..mp4"]) refused(join(tmp, n), n);
+    // Beside it, plain files only (a FIFO would hang the read, a folder crash it), and a .steps.json that reads
+    for (const [f, make] of [[".qa.jsonl", (x) => execFileSync("mkfifo", [x])], [".artitail.json", (x) => mkdirSync(x)], [".steps.json", (x) => writeFileSync(x, "\x1b]0;x\x07{")], [".steps.json", (x) => writeFileSync(x, '{"scenes":"abc"}')], [".steps.json", (x) => writeFileSync(x, "null")]]) {
+      const d = mkdtempSync(join(tmp, "odd-"));
+      if (f !== ".steps.json") writeFileSync(join(d, "v.steps.json"), "{}");
+      make(join(d, `v${f}`));
+      refused(join(d, "v.mp4"), join(d, `v${f}`));
+    }
+    // Its own walk of .src: a linked folder is not gone into (two would go round and round), a linked file not read
+    const loop = mkdtempSync(join(tmp, "loop-"));
+    mkdirSync(join(loop, "v.src/sub"), { recursive: true });
+    writeFileSync(join(loop, "v.src/A.tsx"), "a");
+    writeFileSync(join(loop, "v.src/sub/B.tsx"), "b");
+    symlinkSync(".", join(loop, "v.src/a"));
+    symlinkSync(".", join(loop, "v.src/b"));
+    symlinkSync(join(tmp, "victim"), join(loop, "v.src/C.tsx"));
+    writeFileSync(join(loop, "v.steps.json"), "{}");
+    const found = sourcesOf(sidecar(join(loop, "v.mp4"))).map(([f]) => f).sort();
+    if (!eq(found, ["A.tsx", join("sub", "B.tsx")])) throw new Error(`sourcesOf: ${found}`);
     refused("/.mp4", "/.mp4");
     // What is written beside it or in the cache never goes through a link, and a new file is the user's only
     symlinkSync(join(tmp, "victim"), join(tmp, "w.qa.jsonl"));
@@ -399,7 +429,7 @@ function demo() {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  artitailDemo();
+  await artitailDemo();
   if (!eq(splitKeys("a\x1b[C "), { keys: ["a", "\x1b[C", " "], held: "" })) throw new Error("splitKeys: whole");
   if (!eq(splitKeys("a\x1b"), { keys: ["a"], held: "\x1b" }) || !eq(splitKeys("\x1b["), { keys: [], held: "\x1b[" })) throw new Error("splitKeys: held");
   if (!eq(splitKeys("\x1b[" + "C"), { keys: ["\x1b[C"], held: "" }) || !eq(splitKeys("\x1b", true), { keys: ["\x1b"], held: "" })) throw new Error("splitKeys: joined");
@@ -438,6 +468,12 @@ function demo() {
   const says = (text) => ({ type: "stream_event", event: { delta: { type: "text_delta", text } } });
   const shown = [says("見ます。"), { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "/x/a.rs" } }] } }, says("答え\x1b]0;x\x07です。")].map((x) => relay(x, st, (t) => `[${t}]`)).join("");
   if (shown !== "見ます。\n[（Read /x/a.rs）]\n答え]0;xです。" || st.answer !== "答え]0;xです。") throw new Error(`relay: ${JSON.stringify([shown, st.answer])}`);
+  // Lines of another shape are passed over (one would stop the server); a failure marks the answer as not to keep
+  const odd = { answer: "", bol: true };
+  for (const x of [null, 3, { type: "assistant", message: { content: "x" } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(x, odd);
+  if (odd.failed) throw new Error("relay: odd lines");
+  relay({ type: "result", is_error: true, result: "x" }, odd);
+  if (!odd.failed) throw new Error("relay: failed");
   if (relay({ type: "result", result: "最後\x1b" }, st) !== "" || st.answer !== "最後" || relay({ type: "result", is_error: true, result: "x" }, st) !== "\n失敗しました：x") throw new Error("relay: result");
   if (!sure(1000, "P", 3999) || sure(1000, "P", 4000) || sure(1000, "x", 1500) || sure(0, "P", Date.now())) throw new Error("sure");
   // The answering claude: its frame, its step, and every restriction; the topic folder only when there is one
@@ -569,11 +605,16 @@ function askClaude(v, n, q, png, out, dim) {
   const { prompt, args, cwd, scene, start, end } = question(v, n, q, png);
   const child = spawn(process.env.STEPS_CLAUDE ?? "claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
   child.at = new Date().toISOString();
+  // Stopped, and KILLed if it's still there 5 s later: one that stays would hold its answer (and 終える) for good.
+  child.stop = () => {
+    child.kill();
+    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
+  };
   // One that runs on (stuck, or reading on and on) uses the reader's Claude usage: stopped, and not kept.
-  const late = setTimeout(() => { child.late = true; child.kill(); }, (Number(process.env.STEPS_ANSWER_SECONDS) || 300) * 1000);
+  const late = setTimeout(() => { child.late = true; child.stop(); }, (Number(process.env.STEPS_ANSWER_SECONDS) || 300) * 1000);
   child.stdin.on("error", () => {}); // gone before it read the question: its close says why
   child.stdin.end(prompt);
-  const st = { answer: "", bol: true };
+  const st = { answer: "", bol: true, failed: false };
   let buf = "";
   let err = "";
   // As text, so a character split between chunks stays whole.
@@ -593,10 +634,12 @@ function askClaude(v, n, q, png, out, dim) {
   });
   child.on("close", (code) => {
     clearTimeout(late);
-    if (child.late) out("\n（5 分で止めました）");
+    // Cut short or failed partway: not kept, and that is said last (the page then offers no 消す)
+    if (child.late) out("\n（時間切れで止めました。残していません）");
     else if (code && !st.answer) out(`\n失敗しました（${code}）：${oneLine(err)}`);
+    else if (st.failed && st.answer.trim()) out("\n（残していません）");
     try {
-      if (st.answer.trim() && !child.killed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
+      if (st.answer.trim() && !child.killed && !st.failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
     } catch (e) { out(`\n問答を残せない：${oneLine(e.message)}`); }
   });
   return child;
@@ -747,6 +790,9 @@ function term(video) {
   const draw = async (n, play, toEnd = false) => {
     const me = ++shown;
     step = Math.min(Math.max(n, 1), total); // at once, so → → → goes three steps even while drawing
+    // Playing to the end from now, not once its timer is set: "aa" in one read starts it and stops it.
+    if (toEnd) auto ??= true;
+    else if (auto) { clearInterval(auto); auto = null; }
     await stop();
     if (me !== shown) return;
     const [from, to] = [frame(play ? startOf(step) : endOf(step)), frame(toEnd ? duration : endOf(step))];
@@ -823,7 +869,7 @@ function term(video) {
     if (k === "\x03") return quit();
     // esc stops the answer: its claude is killed, so nothing of it is kept.
     if (mode === "answering") {
-      if (k === "\x1b") { stopped = true; child?.kill(); }
+      if (k === "\x1b") { stopped = true; child?.stop(); }
       return;
     }
     if (mode === "input") {
@@ -1022,11 +1068,12 @@ function serve(video, port) {
     let child = null;
     let gone = false;
     // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
-    res.on("close", () => { gone = true; if (child?.exitCode === null && child.signalCode === null) child.kill(); });
+    res.on("close", () => { gone = true; if (child?.exitCode === null && child.signalCode === null) child.stop(); });
     // Its own frame, not frame.png: that one follows the step on screen (here), which may move on while it answers.
     const png = join(v.dir, `ask-${randomBytes(4).toString("hex")}.png`);
     frames.add(png);
-    const done = () => { asking -= 1; children.delete(child); frames.delete(png); rmSync(png, { force: true }); };
+    let counted = true;
+    const done = () => { if (!counted) return; counted = false; asking -= 1; children.delete(child); frames.delete(png); rmSync(png, { force: true }); };
     try {
       v.where(n);
       const shot = await still(v.video, v.endOf(n), png).done;
@@ -1039,6 +1086,8 @@ function serve(video, port) {
     children.add(child);
     // The time it will be kept under, told first: the page can 消す it later
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-explain-at": child.at });
+    // Off the count when it exits: its output may stay open (something it started), and 終える waits on the count
+    child.once("exit", done);
     child.on("close", () => { done(); res.end(); });
   };
 
@@ -1048,7 +1097,10 @@ function serve(video, port) {
     for (const f of frames) rmSync(f, { force: true });
     v.framer?.kill();
   });
-  for (const signal of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0));
+  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0));
+  // SIGHUP ends it only with a terminal to lose. Without one (nohup), ignored here: node puts back the default at start,
+  // so nohup's ignoring doesn't reach it.
+  process.on("SIGHUP", () => { if (process.stdout.isTTY) process.exit(0); });
   server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? `ポート ${port} は、ほかが使っている` : e.message); process.exit(1); });
   server.listen(port, "127.0.0.1", () => {
     console.log(`http://127.0.0.1:${server.address().port}/?k=${key}`);
@@ -1058,7 +1110,12 @@ function serve(video, port) {
 
 try {
   if (process.argv[2] === "--self-test") demo();
-  else if (process.argv[2] === "--term") term(mp4(process.argv[3]));
+  else if (process.argv[2] === "--term") {
+    if (!process.stdin.isTTY) refuse("--term は端末の中で動かす（ブラウザで見るなら --serve）");
+    term(mp4(process.argv[3]));
+  }
+  // beside asks first: a refusal in the new pane would close it before it's read
+  else if (process.argv[2] === "--check") sidecar(mp4(process.argv[3]));
   else if (process.argv[2] === "--serve") {
     const [video, port = "0"] = process.argv.slice(3);
     if (!/^\d+$/.test(port) || Number(port) > 65535) { console.error(`ポートは 0〜65535 の数で書く：${port}`); process.exit(2); }
@@ -1076,12 +1133,13 @@ try {
     const side = sidecar(mp4(video)); // first: it may refuse the video
     try { linkVideo(video, outDir); } catch (e) { console.error(e.message); process.exit(2); }
     const s = findStops(video);
-    writeFileSync(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side))));
+    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side)))); }
+    catch (e) { if (e.code === "ELOOP") refuse(`${join(outDir, "index.html")} はリンクなので書かない`); throw e; }
     console.log(`${s.length + 1} steps → ${join(outDir, "index.html")}`);
   }
 } catch (e) {
-  // A refused video (sidecar): its one line, without the control characters a file's name may hold.
-  if (!e.exit) throw e;
-  console.error(oneLine(e.message));
-  process.exit(e.exit);
+  // A refused video (sidecar): its one line, without the control characters a file's name may hold. Anything else
+  // with its stack, without them too: the message may quote a received file.
+  console.error(e.exit ? oneLine(e.message) : printable(e.stack ?? e));
+  process.exit(e.exit ?? 1);
 }

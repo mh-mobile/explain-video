@@ -22,6 +22,9 @@ for name in LANG LC_ALL LC_MESSAGES; do
 done
 set -- env "PATH=$PATH" "$@"
 
+# A video steps.mjs refuses (a link beside it, say) would close the new pane before its reason is read: asked here.
+node "$here/steps.mjs" --check "$video" || exit 2
+
 # Not exec: if the split fails, the one line below is printed.
 if [ -n "${TMUX:-}" ]; then
     # An argument ending in ";" would end the tmux command, so that ";" gets a backslash, which tmux removes (as diagwalk's beside).

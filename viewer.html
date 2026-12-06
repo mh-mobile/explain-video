@@ -274,7 +274,7 @@ if (TOKEN) {
       }
       // Kept only if the agent said something: not when it failed before a word, ran too long and was stopped, or
       // couldn't be written (the server keeps nothing then)
-      if (!/\n(（5 分で止めました）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
+      if (!/\n(（[^\n]*残していません）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name === "AbortError") ad.append("\n（次の質問で止めました。残していません）");
       else ad.textContent = `聞けませんでした：${why(e)}`;
