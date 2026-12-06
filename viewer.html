@@ -315,7 +315,7 @@ if (TOKEN) {
       // A link only to http(s)
       let link = String(x.view);
       try { if (/^https?:$/.test(new URL(link).protocol)) link = Object.assign(document.createElement("a"), { href: link, target: "_blank", rel: "noopener", textContent: link }); } catch {}
-      said.replaceChildren(`ArtiTail に送りました（v${x.version}）：`, link);
+      said.replaceChildren(`ArtiTail に送りました（v${x.version}）：`, link, typeof x.note === "string" ? x.note : "");
     } catch (e) {
       said.textContent = `送れませんでした：${why(e)}`;
     }

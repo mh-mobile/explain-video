@@ -77,7 +77,7 @@ once into `~/.explain-video/`.
 
 To uninstall, remove the link, `~/explain-video`, `~/.explain-video/` (your videos too) and `~/.cache/steps/`.
 
-Codex should work too (untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
+Codex should work too (it finds and reads the skill with codex-cli 0.167; a whole run is untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
 
 ## Files
 

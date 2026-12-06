@@ -57,7 +57,7 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-vide
 
 消すときは、リンク、`~/explain-video`、`~/.explain-video/`（作った動画も入っています）、`~/.cache/steps/` を消します。
 
-Codex でも使えるはずです（試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
+Codex でも使えるはずです（codex-cli 0.167 で、スキルを見つけて読めることは確かめました。最後まで通しては試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
 ## ファイル
 

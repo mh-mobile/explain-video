@@ -155,11 +155,13 @@ export async function send(video, { project, title } = {}) {
       writeFileSync(join(qaDir, "qa.md"), `# 見ながらの問答\n\n${qa.map((e) => `## ${e.step} 歩目${e.scene ? `（${e.scene}）` : ""}：${e.q}\n\n${e.a}\n`).join("\n")}`);
       files.push([join(qaDir, "qa.md"), "qa.md"]);
     }
-    return await artitailSend({
+    const r = await artitailSend({
       memoFile: `${stem(video)}.artitail.json`, files, project, title, defaultTitle: basename(stem(video)),
       description: "/explain-video の解説動画。src/ は場面の TSX、reader.md は読み手、checks.json は確かめたこと、qa.md は見ながらの問答。",
       tags: "explain-video,video",
     });
+    // Said with the result: without them ArtiTail's "Ask AI" has only the code.
+    return { ...r, note: side?.project ? "" : "（題材のフォルダーが分からないので、reader.md と checks.json は送っていない）" };
   } finally {
     rmSync(qaDir, { recursive: true, force: true });
   }
@@ -605,7 +607,8 @@ function askClaude(v, n, q, png, out, dim) {
 function term(video) {
   // Before raw mode, so ^C stops it.
   process.stdout.write("探しています…");
-  const v = stepsOf(video);
+  let v;
+  try { v = stepsOf(video); } finally { process.stdout.write("\r\x1b[2K"); } // a refusal is printed on a line of its own
   const { s, total, duration, startOf, endOf, side, heads, png } = v;
   // The frames sent to kitty, and its probe. The terminal is told it may delete them (t=t), but not all do.
   const tmp = mkdtempSync(join(tmpdir(), "steps-"));
@@ -645,8 +648,13 @@ function term(video) {
     let n = 0;
     return `\x1b[?7l${[...t].filter((c) => (n += width(c)) < (process.stdout.columns || 80)).join("")}\x1b[?7h`;
   };
-  // A message on the line under the keys.
-  const say = (m) => process.stdout.write(`\x1b7\x1b[${used + 2};1H\x1b[2K${cut(` ${oneLine(m)}`)}\x1b8`);
+  // A message on the line under the keys. While a question is typed or answered that line is theirs: it waits for the next drawing.
+  let late = null;
+  const say = (m) => {
+    if (mode !== "watch" || answered) return void (late = m);
+    late = null;
+    process.stdout.write(`\x1b7\x1b[${used + 2};1H\x1b[2K${cut(` ${oneLine(m)}`)}\x1b8`);
+  };
 
   // Shows `count` frames from frame `from` in the top `rows` rows, in real time; returns the process doing it,
   // with halt() to stop it. With kitty: ffmpeg makes PNGs, each goes to a file in `tmp`, and the terminal is told
@@ -766,6 +774,7 @@ function term(video) {
       if (toEnd) where();
       // Again, and the cursor left there: timg may have drawn over it, and a typed question goes on from it.
       if (mode !== "answering") process.stdout.write(under());
+      if (late && mode === "watch") say(late);
     });
     where();
   };
@@ -825,7 +834,11 @@ function term(video) {
       if (mode === "input") process.stdout.write(under());
       return;
     }
-    answered = false; // the next key leaves the answer
+    // The next key leaves the answer. Those that don't draw a step write under the picture: the step first.
+    if (answered) {
+      answered = false;
+      if (k === "P" || k === "<" || k === ">") return void draw(step, false).then(() => key(k));
+    }
     const twice = sure(armed, k, Date.now());
     if (armed && k !== "P") say(""); // any other key calls it off
     armed = 0;
@@ -856,7 +869,7 @@ function term(video) {
       // Under the keys; the next step's drawing clears it, the URL stays in <video>.artitail.json.
       sending = true;
       say("ArtiTail に送っています…");
-      send(video).then((r) => say(`ArtiTail に送りました（v${r.version}）：${r.view}`), (e) => say(e.message)).finally(() => (sending = false));
+      send(video).then((r) => say(`ArtiTail に送りました（v${r.version}）：${r.view}${r.note}`), (e) => say(e.message)).finally(() => (sending = false));
     }
   };
   // The first step is drawn once the terminal has answered (cell size, kitty), or after a second without.
@@ -962,8 +975,8 @@ function serve(video, port) {
         if (sending) return json(res, 409, { error: "送っている途中です" });
         sending = true;
         try {
-          const { version, view } = await send(v.video);
-          return json(res, 200, { version, view });
+          const { version, view, note } = await send(v.video);
+          return json(res, 200, { version, view, note });
         } catch (e) {
           return json(res, 502, { error: e.message });
         } finally {
@@ -1054,7 +1067,7 @@ try {
   else if (process.argv[2] === "--send") {
     const [video, project, title] = process.argv.slice(3);
     if (!video) throw new Error("usage: node steps.mjs --send <video.mp4> [project] [title]");
-    send(mp4(video), { project, title }).then((r) => console.log(`ArtiTail に送りました（v${r.version}）：${r.view}`), (e) => { console.error(oneLine(e.message)); process.exit(e.exit ?? 1); });
+    send(mp4(video), { project, title }).then((r) => console.log(`ArtiTail に送りました（v${r.version}）：${r.view}${r.note}`), (e) => { console.error(oneLine(e.message)); process.exit(e.exit ?? 1); });
   }
   // Run as `node ~/.claude/skills/explain-video/steps.mjs` too: through the link, argv[1] is the link's path.
   else if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
