@@ -35,7 +35,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
   - この会話で作っていないフォルダーには書かない。直してと言われたときだけ書く。ただし、前の動画を開いて読むと、mp4 の横に問答（`.qa.jsonl`）や `.return.md` ができる。これはよい。
 - 動画は残す。消すのはユーザー（題材のフォルダーごと消せばよい）。
 - 前の動画を見たいと言われたら、`ls -t ~/.explain-video/*/out/*.mp4` で探し、6 の方法で開く。描画し直さない。
-- Remotion を上げるときは、土台で `npx --no-install remotion upgrade` し、`package.json` と `package-lock.json` を `<ev>/base/` に写す（写さないと、新しく作る土台が古い版になる）。古い題材は描画し直せなくなることがあるが、mp4 と `.src/` が残っている。
+- Remotion を上げるときは、土台で `npx --no-install remotion upgrade` し、`package.json` と `package-lock.json` を `<ev>/base/` に写す（写さないと、新しく作る土台が古い版になる）。古い題材は描画し直せなくなることがあるが、mp4 と `.src/` が残っている。`package.json` の `overrides` の `ws` は、Remotion が固定している ws 8.21.0 の脆弱性（GHSA-37g9-w4hg-h9qr）を避けるためのもの。上げた Remotion が ws 8.23 以上を使っていれば消す（`npm ls ws` で見る）。
 
 ## 1. 読み手を決める
 
