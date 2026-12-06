@@ -8,7 +8,7 @@ disable-model-invocation: true
 # explain-video
 
 題材を調べて Remotion で解説動画を作り、ユーザーに一歩ずつ送って読んでもらう。成果は、分かったことを元の作業へ返すまとめ（8）。動画と問答は、開き直せるように残す。
-以下の `<ev>` は、この SKILL.md があるフォルダー（`${CLAUDE_SKILL_DIR}`）。
+Claude Code と Codex で使える。以下の `<ev>` は、この SKILL.md があるフォルダー（Claude Code なら `${CLAUDE_SKILL_DIR}`）。Codex では、`~/.explain-video` への書き込み、`npm install`、描画、隣に開くこと（tmux、Rex、Ghostty）、ArtiTail への送信が、作業の場所やサンドボックスの外になり、許可を求められることがある。求めてから進める。
 
 要るもの：Remotion の公式スキル（`remotion-best-practices`）、Node 18.17 以上、ffmpeg、timg（ターミナルで見るとき）、Claude Code の `claude`（`?` の質問に答える）、curl（`P` で ArtiTail に送る）。
 Remotion の書き方は公式スキルに従う。ここに書くのは、**解説動画として何をどう見せるか**と、作ったあとの読み方だけ。

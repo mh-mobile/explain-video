@@ -51,6 +51,8 @@ ln -s ~/explain-video ~/.claude/skills/explain-video
 Then type `/explain-video` with a topic in a new Claude Code session. The first run installs Remotion
 once into `~/.explain-video/`.
 
+Codex should work too (untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
+
 ## Files
 
 - `SKILL.md`: the procedure the agent follows.

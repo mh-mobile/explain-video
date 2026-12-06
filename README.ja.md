@@ -43,6 +43,8 @@ ln -s ~/explain-video ~/.claude/skills/explain-video
 
 新しい Claude Code のセッションで、`/explain-video` に続けて題材を打ちます。初回は `~/.explain-video/` に Remotion を一度だけ入れます。
 
+Codex でも使えるはずです（試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
+
 ## ファイル
 
 - `SKILL.md`：エージェントが従う手順
