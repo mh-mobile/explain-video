@@ -32,7 +32,7 @@ process.on("exit", () => {
   rmSync(src, { recursive: true, force: true });
   rmSync(bundleDir, { recursive: true, force: true });
 });
-process.on("SIGINT", () => process.exit(130));
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(signal, () => process.exit(code));
 
 // No cache: Remotion keeps one of ~250 MB per entry point, and every topic has its own.
 // The topic's public/: by default Remotion takes the one beside the base's package.json.

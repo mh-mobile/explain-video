@@ -299,16 +299,19 @@ const cacheDir = (video) => {
   mkdirSync(dir, { recursive: true });
   return dir;
 };
-// The freezes take ffmpeg seconds to find, so its log is kept for as long as the video's size and time are the same.
+// -80dB: at -50dB a 30-px caption appearing on a 1080p frame is "still" and two steps merge.
+const FREEZES = "freezedetect=n=-80dB:d=0.6";
+// The freezes take ffmpeg seconds to find, so its log is kept for as long as the video's size and time, and the
+// filter that found them, are the same.
 const findStops = (video) => {
   const { size, mtimeMs } = statSync(video);
   const file = join(cacheDir(video), "freezes.json");
   let c = null;
   try { c = JSON.parse(readFileSync(file, "utf8")); } catch {}
-  if (c?.size !== size || c?.mtimeMs !== mtimeMs || typeof c?.log !== "string") {
-    // ffmpeg writes the freezedetect log to stderr. -80dB: at -50dB a 30-px caption appearing on a 1080p frame is "still" and two steps merge.
-    const log = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "$1" -vf freezedetect=n=-80dB:d=0.6 -an -f null - 2>&1`, "sh", video], { encoding: "utf8" });
-    writeFileSync(file, JSON.stringify((c = { size, mtimeMs, log: log.split("\n").filter((l) => l.includes("freeze_")).join("\n") })));
+  if (c?.size !== size || c?.mtimeMs !== mtimeMs || c?.filter !== FREEZES || typeof c?.log !== "string") {
+    // ffmpeg writes the freezedetect log to stderr.
+    const log = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "$1" -vf ${FREEZES} -an -f null - 2>&1`, "sh", video], { encoding: "utf8" });
+    writeFileSync(file, JSON.stringify((c = { size, mtimeMs, filter: FREEZES, log: log.split("\n").filter((l) => l.includes("freeze_")).join("\n") })));
   }
   return stops(c.log);
 };
@@ -346,6 +349,7 @@ function term(video) {
   const heads = headings(sources, side);
   let step = 0;
   let mode = "watch"; // watch | input | answering
+  let answered = false; // an answer is on the screen, until the next key
   let typed = "";
   let child = null;
   let sending = false;
@@ -569,6 +573,7 @@ function term(video) {
       if (code && !answer) out(`\n失敗しました（${code}）：${oneLine(err)}`);
       if (answer.trim()) appendFileSync(qaFile, JSON.stringify({ video: resolve(video), step, scene, start: startOf(step), end: endOf(step), q, a: answer.trim(), at: new Date().toISOString() }) + "\n");
       mode = "watch";
+      answered = true;
       process.stdout.write(`\n\n${footer("esc 画面に戻る   ")}`);
     });
   };
@@ -599,6 +604,7 @@ function term(video) {
       if (mode === "input") process.stdout.write(under());
       return;
     }
+    answered = false; // the next key leaves the answer
     // Any key stops playing to the end: a stops it here, the others go on from here.
     if (auto && k === "a") return void draw(step, false);
     if (k === "a") return void draw(step < total ? step + 1 : 1, true, true);
@@ -634,8 +640,8 @@ function term(video) {
     draw(1, true);
   };
   setTimeout(start, 1000);
-  // The picture fitted to the new size: where this step stops.
-  process.stdout.on("resize", () => started && mode !== "answering" && draw(step, false));
+  // The picture fitted to the new size: where this step stops. Not over a question or its answer (they'd be lost).
+  process.stdout.on("resize", () => started && mode === "watch" && !answered && draw(step, false));
 
   const quit = () => {
     process.stdout.write("\x1b[2J\x1b[H");
@@ -649,7 +655,8 @@ function term(video) {
     framer?.kill();
     try { process.stdout.write(`${kitty ? "\x1b_Ga=d,d=A,q=2\x1b\\" : ""}\x1b[?7h\x1b[?25h`); } catch {}
   });
-  for (const signal of ["SIGHUP", "SIGTERM"]) process.on(signal, () => process.exit(0));
+  // ponytail: exit writes to the terminal; one that doesn't read (a hung pane) holds a SIGTERM there. SIGKILL still works.
+  for (const signal of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(0));
 }
 
 if (process.argv[2] === "--self-test") demo();
