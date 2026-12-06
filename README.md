@@ -12,6 +12,8 @@ researches the topic (running what it can and recording the checks), writes the 
 reviews stills of every scene, renders, and opens the video beside your conversation. When you are
 done, it reads your questions and answers and tells the original work what you learned.
 
+![The browser viewer stopped at step 12 of 32 of an explainer video](docs/screenshot.png)
+
 > The skill and the viewer are written in Japanese.
 
 ## What you can do
