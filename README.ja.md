@@ -21,22 +21,24 @@
 ## できること
 
 - **一歩ずつ送る。** `→` かクリックで次の一歩（字幕 1 行）、`←` で前、`r` でもう一度、`a` で自動再生、`<` `>` で速さ（0.5〜2 倍）。
-- **その場で質問する。** `?` を押すと、今の一歩について質問できます。答えるのは `claude -p` です。止まっている画面、場面の TSX、題材の記録（`reader.md`、`checks.json`）を読んで答えます。問答は動画の横に残り、開き直しても出ます。
+- **その場で質問する。** `?` を押すと、今の一歩について質問できます。答えるのは `claude -p` です。止まっている画面、場面の TSX、題材の記録（`reader.md`、`checks.json`）を読んで答えます。問答は動画の横に残り、開き直しても出ます。ブラウザ版では「消す」で 1 つずつ消せます。ターミナル版では答えている間に esc で止められ、5 分たっても終わらない答えは止まります（止まった答えは残りません）。
 - **ArtiTail に送る（任意）。** [ArtiTail](https://github.com/mh-mobile/artitail) は、自分の Tailscale のネットワークに立てる成果物のビューアーです。URL を設定してあれば、ターミナル版の `P` を 2 回か、ブラウザ版の「ArtiTail へ」で、動画、TSX、記録、問答を送ります。2 回目からは同じ成果物の新しい版になります。
 - **終えて、元の作業に返す。** ブラウザ版の「終える」で、元の作業に伝えることを書くと、ビューアーが止まり、エージェントがそこから続けます。ターミナル版は `q` で終わり、エージェントに一言伝えます。
-- **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。ブラウザ版は 127.0.0.1 の小さなサーバーで、[T3 Code](https://github.com/pingdotgg/t3code) ではエージェントがプレビュー欄に開きます。
+- **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。ブラウザ版は 127.0.0.1 の小さなサーバーで、[T3 Code](https://github.com/pingdotgg/t3code) ではエージェントがプレビュー欄に開きます。URL には起動ごとに変わる鍵（`?k=…`）が付き、その URL で開いたブラウザーだけがページと動画を見られます。
 
-作ったものは、手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。Remotion は `~/.explain-video/` に一度だけ入れます（約 750 MB。ほとんどは描画に使うヘッドレスのブラウザーです）。
+作ったものは、手元の `~/.explain-video/<日付>-<題材>/` に残ります。中身は Remotion のソース、mp4、描画したときのソースの写し、問答です。要らなくなったら、フォルダーごと消してください。Remotion は `~/.explain-video/` に一度だけ、`base/package-lock.json` の版で `npm ci` で入れます（約 750 MB。ほとんどは描画に使うヘッドレスのブラウザーです）。
+
+人から受け取った動画は、横のファイル（`.steps.json`、`.src`、`.qa.jsonl`、`.artitail.json`、`.return.md`）にシンボリックリンクがあると開きません。ビューアーは動画の横に書き込むためです。
 
 ### 外に出るもの
 
 - `?` は `claude -p` を動かします。質問、止まっている画面、題材のフォルダーで読んだもの（場面の TSX、`reader.md`、`checks.json`、`repos/` に clone したコード）が、ふつうの Claude Code と同じく Anthropic に送られます。答える側は読むことしかできません（`--restricted`、Read・Grep・Glob、題材のフォルダーだけ）。
-- `P` は、mp4、TSX、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。
+- `P` は、mp4、TSX、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。答えが `repos/` のコードを引いていることもあるので、送る前に問答を見てください。
 
 ## 要るもの
 
 - macOS。Linux は試していません（字幕に CJK の字体が要り、`open` の代わりに `xdg-open` を使います）。
-- [Claude Code](https://claude.com/claude-code)（2.1 で試しました）と、Remotion の公式スキル（`npx skills add remotion-dev/skills -g -a claude-code`）
+- [Claude Code](https://claude.com/claude-code)（2.1 で試しました）と、Remotion の公式スキル（`npx skills@1.10.1 add remotion-dev/skills -g -a claude-code`）
 - Node.js 18.17 以上（22 で試しました）、ffmpeg 5 以上（`brew install node ffmpeg`）
 - kitty の画像に対応していない端末では [timg](https://github.com/hzeller/timg)
 - 会話の横に開くには tmux、Rex、Ghostty のどれか（Ghostty は初回に、macOS が操作の許可を求めます）。ほかの端末では、エージェントが打つ 1 行を示します。
@@ -65,7 +67,7 @@ Codex でも使えるはずです（試していません）。`~/.agents/skills
 - `artitail.mjs`：ArtiTail に送る（explain-html と同じファイル）
 - `viewer.html`：ブラウザ版のビューアー
 - `beside`：会話の横にビューアーを開く
-- `base/`：Remotion の土台
+- `base/`：Remotion の土台（package-lock.json つき）
 - `template/`：題材ごとのフォルダーの雛形
 
 ## 謝辞

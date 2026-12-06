@@ -29,7 +29,8 @@
   /* Only the log scrolls: the question box stays in sight */
   .log { flex: 1; min-height: 0; overflow: auto; margin: 0 -12px -12px; padding: 0 12px 12px; border-top: 1px solid #333; }
   .turn { margin-top: 12px; padding: 10px 12px; border: 1px solid #333; border-radius: 10px; }
-  .turn .where { font-size: 12px; opacity: .6; }
+  .turn .where { display: flex; gap: 8px; align-items: center; font-size: 12px; opacity: .6; }
+  button.forget { margin-left: auto; padding: 0 8px; font-size: 12px; background: none; color: inherit; border: 1px solid #8886; }
   .q { font-weight: 600; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #2563eb33; white-space: pre-wrap; }
   .q, .a { overflow-wrap: anywhere; } /* a long path or URL would push the panel wider than a phone */
   .a { margin-top: 8px; line-height: 1.6; white-space: pre-wrap; }
@@ -75,8 +76,8 @@
 <script>
 // Step n (1-based) plays from stop n-1 (or 0) to stop n, then pauses. Step stops.length+1 plays to the end.
 const STOPS = __STOPS__;
-// From render.mjs, when the video was rendered with it: { fps, scenes: [{ name, from, to }] } in frames,
-// and the scenes' headings ({ name: heading }) from steps.mjs. Else null.
+// From render.mjs, when the video was rendered with it: { composition, fps, scenes: [{ name, from, to }] } in frames,
+// and the scenes' headings ({ name: heading }) from steps.mjs. No paths. Else null.
 const SIDE = __SIDE__;
 // The server's, when steps.mjs --serve made the page (asking, sending and 終える go to it); null as files.
 const TOKEN = __TOKEN__;
@@ -98,7 +99,7 @@ function pace(d) {
 function show() {
   const end = endOf(step);
   const scene = sceneAt(end === Infinity ? v.duration : end);
-  window.state = { step, of: total, start: startOf(step), end: end === Infinity ? v.duration : end, scene, heading: SIDE?.headings?.[scene] ?? null, src: SIDE?.src ?? null };
+  window.state = { step, of: total, start: startOf(step), end: end === Infinity ? v.duration : end, scene, heading: SIDE?.headings?.[scene] ?? null };
   document.getElementById("auto").textContent = auto ? "止める" : "自動再生";
   const heading = SIDE?.headings?.[scene];
   const label = `${auto ? "▶ " : ""}${scene ? `${heading ? `${heading}（${scene}）` : scene} · ` : ""}${step} / ${total}`;
@@ -188,8 +189,8 @@ if (TOKEN) {
   document.body.classList.add("served");
   const $ = (id) => document.getElementById(id);
   const post = (path, body, signal) => fetch(`/__explain/${path}`, { method: "POST", signal, headers: { "content-type": "application/json", "x-explain-token": TOKEN }, body: JSON.stringify(body) });
-  // 403: the server was started again, with another token
-  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。ページを読み込み直してください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
+  // 403: the server was started again, with another key and token
+  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。エージェントが出す新しい URL を開いてください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
   const why = (e) => (e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message);
   // The keys only, the words on hover: with the four buttons, the long hint would push them to a second line
   const hint = document.querySelector(".hint");
@@ -220,6 +221,22 @@ if (TOKEN) {
     log.scrollTop = 0;
     return t;
   };
+  // Kept in qa.jsonl: under the time it was asked, it can be forgotten, here and in the file.
+  const keptAt = (t, at) => {
+    t.classList.add("kept");
+    if (at) {
+      const b = Object.assign(document.createElement("button"), { className: "forget", textContent: "消す", title: "この問答を消す" });
+      b.onclick = async () => {
+        if (!confirm("この問答を消しますか？\nqa.jsonl からも消えます（ArtiTail に送った版には残ります）。")) return;
+        const r = await post("forget", { at }).catch(() => null);
+        if (!r?.ok) return alert(r ? failed(r).message : "サーバーが止まっていないか確かめてください");
+        t.remove();
+        count();
+      };
+      t.querySelector(".where").append(b);
+    }
+    count();
+  };
   // What the agent read, a line each （Read x）: dimmed, apart from the answer. Only its tools: a line of the answer
   // may well be in brackets too.
   const TOOL = /^（(Read|Grep|Glob) .*）$/;
@@ -229,7 +246,7 @@ if (TOKEN) {
     for (const e of qa) {
       const ad = div("a");
       answer(ad, e.a);
-      add(at(e.step, e.scene), div("q", e.q), ad).classList.add("kept");
+      keptAt(add(at(e.step, e.scene), div("q", e.q), ad), e.at);
     }
     count();
   }).catch(() => {});
@@ -255,9 +272,9 @@ if (TOKEN) {
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
-      // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then)
-      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) t.classList.add("kept");
-      count();
+      // Kept only if the agent said something: not when it failed before a word, ran too long and was stopped, or
+      // couldn't be written (the server keeps nothing then)
+      if (!/\n(（5 分で止めました）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name === "AbortError") ad.append("\n（次の質問で止めました。残していません）");
       else ad.textContent = `聞けませんでした：${why(e)}`;

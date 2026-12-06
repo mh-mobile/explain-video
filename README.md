@@ -23,7 +23,8 @@ done, it reads your questions and answers and tells the original work what you l
   `r` replays the step, `a` plays on its own, `<` `>` change the speed (0.5–2×).
 - **Ask where you are.** `?` asks about the current step. `claude -p` answers, reading the frame, the
   scene's TSX and the topic's records (`reader.md`, `checks.json`). Questions and answers are saved
-  next to the video and come back when you open it again.
+  next to the video and come back when you open it again; `消す` in the browser deletes one. `esc` stops
+  an answer in the terminal, and an answer still running after 5 minutes is stopped (neither is saved).
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
   artifacts that you host yourself on your Tailscale network. With its URL set, `P` twice (terminal) or
   `ArtiTail へ` (browser) sends the video, its TSX, the records and your Q&A. Sending again adds a version.
@@ -31,11 +32,16 @@ done, it reads your questions and answers and tells the original work what you l
   stops the viewer; the agent picks it up from there. In the terminal, `q` quits and you tell the agent.
 - **Read it in the terminal or the browser.** The terminal viewer draws with kitty graphics
   (Ghostty, Rex, WezTerm, kitty) or timg. The browser version is a small server on 127.0.0.1; in
-  [T3 Code](https://github.com/pingdotgg/t3code), the agent opens it in the preview pane.
+  [T3 Code](https://github.com/pingdotgg/t3code), the agent opens it in the preview pane. Its URL carries
+  a key (`?k=…`), new each time it starts: only the browser that opened that URL sees the page and the video.
 
 What it makes stays in `~/.explain-video/<date>-<topic>/`: the Remotion source, the mp4, a copy of
 the source it was rendered from, and the Q&A. Delete a folder when you no longer need it. Remotion
-itself is installed once in `~/.explain-video/` (about 750 MB, most of it the headless browser it renders with).
+itself is installed once in `~/.explain-video/` with `npm ci`, at the versions in `base/package-lock.json`
+(about 750 MB, most of it the headless browser it renders with).
+
+A video someone sent you opens only if nothing next to it (`.steps.json`, `.src`, `.qa.jsonl`,
+`.artitail.json`, `.return.md`) is a symlink: the viewers write next to the video.
 
 ### What leaves your machine
 
@@ -43,13 +49,14 @@ itself is installed once in `~/.explain-video/` (about 750 MB, most of it the he
   (the scene's TSX, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code
   session does. It can only read (`--restricted`, Read/Grep/Glob, the topic folder).
 - `P` uploads the mp4, its TSX, `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you set. Nothing
-  is sent without it. Don't put secrets in those files.
+  is sent without it. Don't put secrets in those files, and look at the Q&A first: an answer may quote
+  code from `repos/`.
 
 ## Requirements
 
 - macOS. Linux is untested: you would need a CJK font for the captions and `xdg-open` instead of `open`.
 - [Claude Code](https://claude.com/claude-code) (tested with 2.1), and the official Remotion skills:
-  `npx skills add remotion-dev/skills -g -a claude-code`.
+  `npx skills@1.10.1 add remotion-dev/skills -g -a claude-code`.
 - Node.js 18.17+ (tested with 22) and ffmpeg 5+ (`brew install node ffmpeg`).
   [timg](https://github.com/hzeller/timg) for terminals without kitty graphics.
 - To open beside the conversation: tmux, Rex or Ghostty (macOS asks once to let it control Ghostty).
@@ -80,7 +87,7 @@ Codex should work too (untested): link it into `~/.agents/skills` instead (and a
   `node steps.mjs --self-test` runs its checks.
 - `artitail.mjs`: sends files to ArtiTail (the same file as explain-html's).
 - `viewer.html`: the browser viewer. `beside`: opens the viewer next to the conversation.
-- `base/`, `template/`: the Remotion base and the starting files of each topic.
+- `base/`, `template/`: the Remotion base (with its lockfile) and the starting files of each topic.
 
 ## Credits
 
