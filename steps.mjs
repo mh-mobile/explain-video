@@ -75,9 +75,11 @@ export const sidecar = (video) => {
   if (!existsSync(`${name}.steps.json`)) return null;
   let side = null;
   try { side = JSON.parse(readFileSync(`${name}.steps.json`, "utf8")); } catch {}
-  // As both viewers read it: each scene a name and the frame it starts at.
+  if (!side || typeof side !== "object" || Array.isArray(side)) refuse(`${name}.steps.json が読めないので開かない`);
+  // As both viewers read them: each scene a name and the frame it starts at. Of another shape (a composition not made
+  // with series()), none: it opens as a video without them.
   const scene = (c) => typeof c?.name === "string" && Number.isFinite(c.from) && (c.to == null || Number.isFinite(c.to));
-  if (!side || typeof side !== "object" || (side.scenes != null && !(Array.isArray(side.scenes) && side.scenes.every(scene) && Number.isFinite(side.fps)))) refuse(`${name}.steps.json が読めないので開かない`);
+  if (side.scenes != null && !(Array.isArray(side.scenes) && side.scenes.every(scene) && Number.isFinite(side.fps))) side.scenes = null;
   const out = dirname(name);
   const project = basename(out) === "out" && existsSync(join(out, "..", "src")) ? dirname(out) : null;
   return { ...side, src: src || null, project };
@@ -211,8 +213,8 @@ export const viewerPage = (html, name, stops, side, token = null) =>
 // A link to the video in outDir, for the page beside it. Only a link is replaced: what else has the video's name
 // there may be the video itself (outDir its own folder).
 export function linkVideo(video, outDir) {
-  // Without a trailing /: lstat follows a link named so.
-  if (lstatSync(outDir.replace(/(.)\/+$/, "$1"), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${outDir} はリンクなので書かない`);
+  // Resolved: lstat follows a link named with a trailing / or /.
+  if (lstatSync(resolve(outDir), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${outDir} はリンクなので書かない`);
   mkdirSync(outDir, { recursive: true });
   const link = join(outDir, basename(video));
   const to = realpathSync(video);
@@ -339,7 +341,7 @@ async function demo() {
     linkVideo(v, join(tmp, "view")); // again: the link is replaced
     if (readFileSync(v, "utf8") !== "video" || readFileSync(join(tmp, "view", "v.mp4"), "utf8") !== "video") throw new Error("linkVideo");
     symlinkSync(join(tmp, "view"), join(tmp, "lview"));
-    for (const d of ["lview", "lview/", "lview//"]) try { linkVideo(v, join(tmp, d)); throw new Error(`linkVideo: into a link, ${d}`); } catch (e) { if (e.message.startsWith("linkVideo")) throw e; }
+    for (const d of ["lview", "lview/", "lview//", "lview/.", "lview/./"]) try { linkVideo(v, `${tmp}/${d}`); throw new Error(`linkVideo: into a link, ${d}`); } catch (e) { if (e.message.startsWith("linkVideo")) throw e; }
     writeFileSync(join(tmp, "v.return.md"), "left");
     const aside = putAside(join(tmp, "v.return.md"));
     if (!/v\.return-unread-\d{4}-\d\d-\d\d-\d{6}\.md$/.test(aside ?? "") || existsSync(join(tmp, "v.return.md")) || readFileSync(aside, "utf8") !== "left" || putAside(join(tmp, "v.return.md")) !== null) throw new Error(`putAside: ${aside}`);
@@ -382,7 +384,7 @@ async function demo() {
     refused(join(tmp, "recv", "v.mp4"), join(tmp, "recv", "v.src"));
     for (const n of ["...mp4", "..mp4"]) refused(join(tmp, n), n);
     // Beside it, plain files only (a FIFO would hang the read, a folder crash it), and a .steps.json that reads
-    for (const [f, make] of [[".qa.jsonl", (x) => execFileSync("mkfifo", [x])], [".artitail.json", (x) => mkdirSync(x)], [".steps.json", (x) => writeFileSync(x, "\x1b]0;x\x07{")], [".steps.json", (x) => writeFileSync(x, '{"scenes":"abc"}')], [".steps.json", (x) => writeFileSync(x, "null")], ...['[null]', '[{}]', '[{"name":5,"from":0}]', '[{"name":"A","from":"0"}]'].map((s) => [".steps.json", (x) => writeFileSync(x, `{"fps":30,"scenes":${s}}`)])]) {
+    for (const [f, make] of [[".qa.jsonl", (x) => execFileSync("mkfifo", [x])], [".artitail.json", (x) => mkdirSync(x)], [".steps.json", (x) => writeFileSync(x, "\x1b]0;x\x07{")], [".steps.json", (x) => writeFileSync(x, "null")]]) {
       const d = mkdtempSync(join(tmp, "odd-"));
       if (f !== ".steps.json") writeFileSync(join(d, "v.steps.json"), "{}");
       make(join(d, `v${f}`));
@@ -391,6 +393,11 @@ async function demo() {
     const good = mkdtempSync(join(tmp, "good-"));
     writeFileSync(join(good, "v.steps.json"), '{"composition":"C","fps":30,"scenes":[{"name":"A","from":0,"to":9},{"name":"B","from":9}]}');
     if (sidecar(join(good, "v.mp4"))?.scenes?.length !== 2) throw new Error("sidecar: refused a good .steps.json");
+    // Scenes of another shape: opened without them (the viewers would crash on them)
+    for (const s of ['"abc"', '[null]', '[{}]', '[{"name":5,"from":0}]', '[{"name":"A","from":"0"}]', '[{"start":0,"label":"A"}]']) {
+      writeFileSync(join(good, "v.steps.json"), `{"fps":30,"scenes":${s}}`);
+      if (sidecar(join(good, "v.mp4")).scenes !== null) throw new Error(`sidecar: scenes ${s}`);
+    }
     // The answering claude, a fake one: kept only when it ended well; one that exited is closed a second later even
     // when something it started holds its output (終える waits for that), and is not cut as late.
     const fake = join(tmp, "fake-claude");
@@ -398,12 +405,15 @@ async function demo() {
     const env = { ...process.env };
     Object.assign(process.env, { STEPS_CLAUDE: fake, STEPS_ANSWER_SECONDS: "1" });
     const av = { video: join(tmp, "a.mp4"), p: [[1, 1.5]], duration: 5, side: null, sources: [], heads: {}, dir: tmp, qaFile: join(tmp, "a.qa.jsonl") };
-    for (const [mode, kept, said] of [["ok", true, "途中"], ["fail", false, "途中\n（残していません）"], ["sig", false, "途中\n（残していません）"], ["held", true, "途中"]]) {
+    for (const [mode, kept, said] of [["ok", true, "途中"], ["fail", false, "途中\n（残していません）"], ["sig", false, "途中\n（残していません）"], ["held", true, "途中"], ["held stopped", false, "途中"]]) {
       rmSync(av.qaFile, { force: true });
-      process.env.STEPS_FAKE = mode;
+      process.env.STEPS_FAKE = mode.split(" ")[0];
       let out = "";
       const t0 = Date.now();
-      await new Promise((ok) => askClaude(av, 1, "q", null, (x) => (out += x)).on("close", ok));
+      await new Promise((ok) => {
+        const c = askClaude(av, 1, "q", null, (x) => (out += x)).on("close", ok);
+        if (mode === "held stopped") c.on("exit", () => c.stop()); // esc just after it exited, its output still open
+      });
       if (out !== said || existsSync(av.qaFile) !== kept || Date.now() - t0 > 3000) throw new Error(`askClaude ${mode}: ${JSON.stringify(out)} ${Date.now() - t0} ms`);
     }
     for (const k of ["STEPS_CLAUDE", "STEPS_ANSWER_SECONDS", "STEPS_FAKE"]) if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
@@ -640,7 +650,9 @@ function askClaude(v, n, q, png, out, dim) {
   const child = spawn(process.env.STEPS_CLAUDE ?? "claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
   child.at = new Date().toISOString();
   // Stopped, and KILLed if it's still there 5 s later: one that stays would hold its answer (and 終える) for good.
+  // dropped: stopped here, so not kept even if it had just exited well (child.killed stays false for an exited one)
   child.stop = () => {
+    child.dropped = true;
     child.kill();
     setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
   };
@@ -676,11 +688,11 @@ function askClaude(v, n, q, png, out, dim) {
     // and that is said last (the page then offers no 消す). Stopped here (esc, the page closed): the viewer says so.
     const failed = st.failed || code !== 0;
     if (child.late) out("\n（時間切れで止めました。残していません）");
-    else if (child.killed) {}
+    else if (child.dropped) {}
     else if (failed && !st.answer.trim()) { if (!st.failed) out(`\n失敗しました（${code ?? child.signalCode}）：${oneLine(err)}`); }
     else if (failed) out("\n（残していません）");
     try {
-      if (st.answer.trim() && !child.killed && !child.late && !failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
+      if (st.answer.trim() && !child.dropped && !failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
     } catch (e) { out(`\n問答を残せない：${oneLine(e.message)}`); }
   });
   return child;
@@ -1110,7 +1122,7 @@ function serve(video, port) {
     let child = null;
     let gone = false;
     // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
-    res.on("close", () => { gone = true; if (child?.exitCode === null && child.signalCode === null) child.stop(); });
+    res.on("close", () => { gone = true; if (!res.writableEnded) child?.stop(); });
     // Its own frame, not frame.png: that one follows the step on screen (here), which may move on while it answers.
     const png = join(v.dir, `ask-${randomBytes(4).toString("hex")}.png`);
     frames.add(png);
@@ -1174,7 +1186,7 @@ try {
     const side = sidecar(mp4(video)); // first: it may refuse the video
     try { linkVideo(video, outDir); } catch (e) { console.error(e.message); process.exit(2); }
     const s = findStops(video);
-    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side))), false, 0o644); } // a page to share
+    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side))), false, 0o644); chmodSync(join(outDir, "index.html"), 0o644); } // a page to share (also one written 0600 before)
     catch (e) { if (e.code === "ELOOP") refuse(`${join(outDir, "index.html")} はリンクなので書かない`); throw e; }
     console.log(`${s.length + 1} steps → ${join(outDir, "index.html")}`);
   }

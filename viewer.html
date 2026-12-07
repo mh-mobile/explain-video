@@ -273,9 +273,10 @@ if (TOKEN) {
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
-      // Kept only if the agent said something: not when it failed before a word, ran too long and was stopped, or
-      // couldn't be written (the server keeps nothing then)
-      if (!/\n(（(時間切れで止めました。)?残していません）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
+      // 消す only if the server kept it: asked, not read from the answer's words (an answer may say 失敗しました itself)
+      const kept = r.headers.get("x-explain-at");
+      const qa = await post("qa", {}).then((x) => (x.ok ? x.json() : []), () => []);
+      if (qa.some((e) => e.at === kept)) keptAt(t, kept);
     } catch (e) {
       if (e.name === "AbortError") ad.append("\n（次の質問で止めました。残していません）");
       else ad.textContent = `聞けませんでした：${why(e)}`;
