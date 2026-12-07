@@ -99,7 +99,7 @@ mp4 の名前はフォルダー名にする（ビューアーは mp4 の名前�
 mp4 の横に `.steps.json`（場面の区切り、フォルダーの場所）と `.src/`（描画したときの `src/` の写し）ができる。
 「no props.scenes」と出たら、3 の区切りを渡し忘れている。
 
-描画したら、ArtiTail に送るときの題名と project を、mp4 の横の `<フォルダー名>.artitail.json` に書いておく。なければ `{"title": "diagwalk PR #5：P で ArtiTail に送る", "project": "diagwalk"}` の形で作る（project の決め方は「ArtiTail に送る」の章）。もうあれば（前に送った）、`id` は残し、`title` と `project` だけを直す。ユーザーがビューアーで最初に `P` を押したときから、この題名と project で送られる。
+描画したら、ArtiTail に送るときの題名と project を、mp4 の横の `<フォルダー名>.artitail.json` に書いておく。なければ `{"title": "diagwalk PR #5：P で ArtiTail に送る", "project": "diagwalk"}` の形で作る（project の決め方は「ArtiTail に送る」の章）。もうあれば（前に送った）、`id` は残し、`title` と `project` だけを直す。Write ツールで書く（シェルの `echo "…"` だと、題名の中のバッククォートや `$()` をシェルが動かす）。ユーザーがビューアーで最初に `P` を押したときから、この題名と project で送られる。
 
 ## 6. 見せる
 
