@@ -74,7 +74,7 @@
   <div class="row"><button class="close">やめる</button><button class="primary" id="finish">メインに送って閉じる</button></div>
 </div>
 <script>
-// Step n (1-based) plays from stop n-1 (or 0) to stop n, then pauses. Step stops.length+1 plays to the end.
+// Step n (1-based) plays from where pause n-1 ends (or 0) to stop n, then pauses. Step stops.length+1 plays to the end.
 const STOPS = __STOPS__;
 // From render.mjs, when the video was rendered with it: { composition, fps, scenes: [{ name, from, to }] } in frames,
 // and the scenes' headings ({ name: heading }) from steps.mjs. No paths. Else null.
@@ -84,8 +84,9 @@ const TOKEN = __TOKEN__;
 const sceneAt = (t) => SIDE?.scenes?.findLast((c) => c.from <= Math.round(t * SIDE.fps))?.name ?? null;
 const v = document.getElementById("v");
 const total = STOPS.length + 1;
-const startOf = (n) => (n <= 1 ? 0 : STOPS[n - 2]);
-const endOf = (n) => (n <= STOPS.length ? STOPS[n - 1] + 0.15 : Infinity);
+// STOPS: [stop, go] for each pause. A step played by hand starts where the pause before it ends.
+const startOf = (n) => (n <= 1 ? 0 : STOPS[n - 2][1]);
+const endOf = (n) => (n <= STOPS.length ? STOPS[n - 1][0] + 0.15 : Infinity);
 let step = 0;
 let auto = false; // playing on to the end at the video's own pace, the step moving with it
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -122,7 +123,7 @@ function stand(n) {
 // ponytail: at 2× that lateness is ~0.5 s of video, and the next caption may flicker in before the snap back; time the stop with a timer if it does.
 v.addEventListener("timeupdate", () => {
   if (auto) {
-    const n = Math.min(STOPS.filter((x) => x <= v.currentTime).length + 1, total);
+    const n = Math.min(STOPS.filter(([x]) => x <= v.currentTime).length + 1, total);
     if (n !== step) { step = n; show(); }
     return;
   }

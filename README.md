@@ -20,7 +20,8 @@ done, it reads your questions and answers and tells the original work what you l
 ## What you can do
 
 - **Step through the video.** `→` or a click goes to the next step (one caption line), `←` back,
-  `r` replays the step, `a` plays on its own, `<` `>` change the speed (0.5–2×).
+  `r` replays the step, `a` plays on its own, `<` `>` change the speed (0.5–2×). `→` skips the rest
+  of the reading pause, so the next line starts moving at once; `a` keeps the pauses.
 - **Ask where you are.** `?` asks about the current step. `claude -p` answers, reading the frame, the
   scene's TSX and the topic's records (`reader.md`, `checks.json`). Questions and answers are saved
   next to the video and come back when you open it again; `消す` in the browser deletes one. `esc` stops
