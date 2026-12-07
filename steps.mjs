@@ -80,6 +80,7 @@ export const sidecar = (video) => {
   // with series()), none: it opens as a video without them.
   const scene = (c) => typeof c?.name === "string" && Number.isFinite(c.from) && (c.to == null || Number.isFinite(c.to));
   if (side.scenes != null && !(Array.isArray(side.scenes) && side.scenes.every(scene) && Number.isFinite(side.fps))) side.scenes = null;
+  if (typeof side.composition !== "string") side.composition = null; // its file is found by it
   const out = dirname(name);
   const project = basename(out) === "out" && existsSync(join(out, "..", "src")) ? dirname(out) : null;
   return { ...side, src: src || null, project };
@@ -145,6 +146,7 @@ export function componentOf(files, scene) {
 
 // The file that holds a composition's component: <Composition id="…" component={X}> and X's import in the same file.
 export function compositionFile(files, id) {
+  if (typeof id !== "string") return null;
   for (const [, text] of files) {
     const at = text.search(new RegExp(`\\bid=\\{?(["'])${esc(id)}\\1`));
     if (at < 0) continue;
@@ -398,14 +400,18 @@ async function demo() {
       writeFileSync(join(good, "v.steps.json"), `{"fps":30,"scenes":${s}}`);
       if (sidecar(join(good, "v.mp4")).scenes !== null) throw new Error(`sidecar: scenes ${s}`);
     }
+    // Nor a composition that isn't a name: its file is looked up by it (esc() of a number threw)
+    writeFileSync(join(good, "v.steps.json"), '{"composition":5,"fps":30,"scenes":[{"name":"A","from":0}]}');
+    const odd = sidecar(join(good, "v.mp4"));
+    if (odd.composition !== null || !eq(headings([["Root.tsx", root]], odd), {})) throw new Error("sidecar: composition");
     // The answering claude, a fake one: kept only when it ended well; one that exited is closed a second later even
     // when something it started holds its output (終える waits for that), and is not cut as late.
     const fake = join(tmp, "fake-claude");
-    writeFileSync(fake, `#!/bin/sh\ncat >/dev/null\necho '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"途中"}}}'\ncase "$STEPS_FAKE" in fail) exit 1;; sig) kill -9 $$;; held) sleep 4 & ;; esac\nexit 0\n`, { mode: 0o755 });
+    writeFileSync(fake, `#!/bin/sh\ncat >/dev/null\n[ "$STEPS_FAKE" = empty ] && exit 0\necho '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"途中"}}}'\ncase "$STEPS_FAKE" in fail) exit 1;; sig) kill -9 $$;; held) sleep 4 & ;; esac\nexit 0\n`, { mode: 0o755 });
     const env = { ...process.env };
     Object.assign(process.env, { STEPS_CLAUDE: fake, STEPS_ANSWER_SECONDS: "1" });
     const av = { video: join(tmp, "a.mp4"), p: [[1, 1.5]], duration: 5, side: null, sources: [], heads: {}, dir: tmp, qaFile: join(tmp, "a.qa.jsonl") };
-    for (const [mode, kept, said] of [["ok", true, "途中"], ["fail", false, "途中\n（残していません）"], ["sig", false, "途中\n（残していません）"], ["held", true, "途中"], ["held stopped", false, "途中"]]) {
+    for (const [mode, kept, said] of [["ok", true, "途中"], ["fail", false, "途中\n（残していません）"], ["sig", false, "途中\n（残していません）"], ["held", true, "途中"], ["held stopped", false, "途中"], ["empty", false, "\n（答えがありませんでした）"]]) {
       rmSync(av.qaFile, { force: true });
       process.env.STEPS_FAKE = mode.split(" ")[0];
       let out = "";
@@ -691,6 +697,7 @@ function askClaude(v, n, q, png, out, dim) {
     else if (child.dropped) {}
     else if (failed && !st.answer.trim()) { if (!st.failed) out(`\n失敗しました（${code ?? child.signalCode}）：${oneLine(err)}`); }
     else if (failed) out("\n（残していません）");
+    else if (!st.answer.trim()) out("\n（答えがありませんでした）");
     try {
       if (st.answer.trim() && !child.dropped && !failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
     } catch (e) { out(`\n問答を残せない：${oneLine(e.message)}`); }
