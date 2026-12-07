@@ -52,8 +52,8 @@ const named = (video) => {
   return ["", ".", ".."].includes(n) ? refuse(`${video}：名前のない動画は開かない（名前を付けた .mp4 にする）`) : n;
 };
 // Written as itself, the user's only: a link there (in a folder from someone else) would take the write anywhere.
-const put = (file, text, append = false) =>
-  writeFileSync(file, text, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | (append ? constants.O_APPEND : constants.O_TRUNC), mode: 0o600 });
+const put = (file, text, append = false, mode = 0o600) =>
+  writeFileSync(file, text, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | (append ? constants.O_APPEND : constants.O_TRUNC), mode });
 
 // What render.mjs wrote beside the video, if it was rendered that way: the scenes are certain, not guessed.
 // Its folders are found from where the video is now (the paths written in it are where they were, and the topic
@@ -75,7 +75,9 @@ export const sidecar = (video) => {
   if (!existsSync(`${name}.steps.json`)) return null;
   let side = null;
   try { side = JSON.parse(readFileSync(`${name}.steps.json`, "utf8")); } catch {}
-  if (!side || typeof side !== "object" || (side.scenes != null && !Array.isArray(side.scenes))) refuse(`${name}.steps.json が読めないので開かない`);
+  // As both viewers read it: each scene a name and the frame it starts at.
+  const scene = (c) => typeof c?.name === "string" && Number.isFinite(c.from) && (c.to == null || Number.isFinite(c.to));
+  if (!side || typeof side !== "object" || (side.scenes != null && !(Array.isArray(side.scenes) && side.scenes.every(scene) && Number.isFinite(side.fps)))) refuse(`${name}.steps.json が読めないので開かない`);
   const out = dirname(name);
   const project = basename(out) === "out" && existsSync(join(out, "..", "src")) ? dirname(out) : null;
   return { ...side, src: src || null, project };
@@ -209,7 +211,8 @@ export const viewerPage = (html, name, stops, side, token = null) =>
 // A link to the video in outDir, for the page beside it. Only a link is replaced: what else has the video's name
 // there may be the video itself (outDir its own folder).
 export function linkVideo(video, outDir) {
-  if (lstatSync(outDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${outDir} はリンクなので書かない`);
+  // Without a trailing /: lstat follows a link named so.
+  if (lstatSync(outDir.replace(/(.)\/+$/, "$1"), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${outDir} はリンクなので書かない`);
   mkdirSync(outDir, { recursive: true });
   const link = join(outDir, basename(video));
   const to = realpathSync(video);
@@ -223,6 +226,9 @@ export function linkVideo(video, outDir) {
 // Step n's time in the video, [start, end], from the pauses' [stop, go]: from the end of the pause before it (0 for
 // the first) to just past its own stop, in the still picture; the last step to just before the end. A question is
 // about the frame at its end.
+// The step on screen at t s while playing on: a pause belongs to the step it ends, so → in it goes to the next line,
+// not past it. viewer.html counts the same way.
+export const stepAt = (p, t) => p.filter(([, go]) => go <= t).length + 1;
 export const range = (p, duration, n) => [n <= 1 ? 0 : p[n - 2][1], n <= p.length ? p[n - 1][0] + 0.15 : duration - 0.05];
 
 // One line of claude's stream-json: the text to show, with each file it reads on a line of its own, （Read x）, through
@@ -232,7 +238,7 @@ export const range = (p, duration, n) => [n <= 1 ? 0 : p[n - 2][1], n <= p.lengt
 export function relay(v, st, dim = (t) => t) {
   if (!v || typeof v !== "object") return "";
   if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
-    const t = printable(v.event.delta.text);
+    const t = printable(v.event.delta.text ?? "");
     st.answer += t;
     if (t) st.bol = t.endsWith("\n");
     return t;
@@ -332,6 +338,8 @@ async function demo() {
     linkVideo(v, join(tmp, "view"));
     linkVideo(v, join(tmp, "view")); // again: the link is replaced
     if (readFileSync(v, "utf8") !== "video" || readFileSync(join(tmp, "view", "v.mp4"), "utf8") !== "video") throw new Error("linkVideo");
+    symlinkSync(join(tmp, "view"), join(tmp, "lview"));
+    for (const d of ["lview", "lview/", "lview//"]) try { linkVideo(v, join(tmp, d)); throw new Error(`linkVideo: into a link, ${d}`); } catch (e) { if (e.message.startsWith("linkVideo")) throw e; }
     writeFileSync(join(tmp, "v.return.md"), "left");
     const aside = putAside(join(tmp, "v.return.md"));
     if (!/v\.return-unread-\d{4}-\d\d-\d\d-\d{6}\.md$/.test(aside ?? "") || existsSync(join(tmp, "v.return.md")) || readFileSync(aside, "utf8") !== "left" || putAside(join(tmp, "v.return.md")) !== null) throw new Error(`putAside: ${aside}`);
@@ -374,12 +382,31 @@ async function demo() {
     refused(join(tmp, "recv", "v.mp4"), join(tmp, "recv", "v.src"));
     for (const n of ["...mp4", "..mp4"]) refused(join(tmp, n), n);
     // Beside it, plain files only (a FIFO would hang the read, a folder crash it), and a .steps.json that reads
-    for (const [f, make] of [[".qa.jsonl", (x) => execFileSync("mkfifo", [x])], [".artitail.json", (x) => mkdirSync(x)], [".steps.json", (x) => writeFileSync(x, "\x1b]0;x\x07{")], [".steps.json", (x) => writeFileSync(x, '{"scenes":"abc"}')], [".steps.json", (x) => writeFileSync(x, "null")]]) {
+    for (const [f, make] of [[".qa.jsonl", (x) => execFileSync("mkfifo", [x])], [".artitail.json", (x) => mkdirSync(x)], [".steps.json", (x) => writeFileSync(x, "\x1b]0;x\x07{")], [".steps.json", (x) => writeFileSync(x, '{"scenes":"abc"}')], [".steps.json", (x) => writeFileSync(x, "null")], ...['[null]', '[{}]', '[{"name":5,"from":0}]', '[{"name":"A","from":"0"}]'].map((s) => [".steps.json", (x) => writeFileSync(x, `{"fps":30,"scenes":${s}}`)])]) {
       const d = mkdtempSync(join(tmp, "odd-"));
       if (f !== ".steps.json") writeFileSync(join(d, "v.steps.json"), "{}");
       make(join(d, `v${f}`));
       refused(join(d, "v.mp4"), join(d, `v${f}`));
     }
+    const good = mkdtempSync(join(tmp, "good-"));
+    writeFileSync(join(good, "v.steps.json"), '{"composition":"C","fps":30,"scenes":[{"name":"A","from":0,"to":9},{"name":"B","from":9}]}');
+    if (sidecar(join(good, "v.mp4"))?.scenes?.length !== 2) throw new Error("sidecar: refused a good .steps.json");
+    // The answering claude, a fake one: kept only when it ended well; one that exited is closed a second later even
+    // when something it started holds its output (終える waits for that), and is not cut as late.
+    const fake = join(tmp, "fake-claude");
+    writeFileSync(fake, `#!/bin/sh\ncat >/dev/null\necho '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"途中"}}}'\ncase "$STEPS_FAKE" in fail) exit 1;; sig) kill -9 $$;; held) sleep 4 & ;; esac\nexit 0\n`, { mode: 0o755 });
+    const env = { ...process.env };
+    Object.assign(process.env, { STEPS_CLAUDE: fake, STEPS_ANSWER_SECONDS: "1" });
+    const av = { video: join(tmp, "a.mp4"), p: [[1, 1.5]], duration: 5, side: null, sources: [], heads: {}, dir: tmp, qaFile: join(tmp, "a.qa.jsonl") };
+    for (const [mode, kept, said] of [["ok", true, "途中"], ["fail", false, "途中\n（残していません）"], ["sig", false, "途中\n（残していません）"], ["held", true, "途中"]]) {
+      rmSync(av.qaFile, { force: true });
+      process.env.STEPS_FAKE = mode;
+      let out = "";
+      const t0 = Date.now();
+      await new Promise((ok) => askClaude(av, 1, "q", null, (x) => (out += x)).on("close", ok));
+      if (out !== said || existsSync(av.qaFile) !== kept || Date.now() - t0 > 3000) throw new Error(`askClaude ${mode}: ${JSON.stringify(out)} ${Date.now() - t0} ms`);
+    }
+    for (const k of ["STEPS_CLAUDE", "STEPS_ANSWER_SECONDS", "STEPS_FAKE"]) if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
     // Its own walk of .src: a linked folder is not gone into (two would go round and round), a linked file not read
     const loop = mkdtempSync(join(tmp, "loop-"));
     mkdirSync(join(loop, "v.src/sub"), { recursive: true });
@@ -451,6 +478,7 @@ async function demo() {
   const files = viewerPage(viewerHtml(), "v.mp4", [[1, 2]], null);
   if (/__[A-Z]+__/.test(files) || !files.includes("const TOKEN = null;") || !viewerPage(viewerHtml(), "v.mp4", [[1, 2]], null, "ab12").includes('const TOKEN = "ab12";')) throw new Error("viewerPage: token");
   if (!eq([range([[1, 1.5], [2, 3]], 5, 1), range([[1, 1.5], [2, 3]], 5, 2), range([[1, 1.5], [2, 3]], 5, 3)], [[0, 1.15], [1.5, 2.15], [3, 4.95]])) throw new Error("range");
+  if (!eq([0.5, 1, 1.4, 1.5, 2.5, 3].map((t) => stepAt([[1, 1.5], [2, 3]], t)), [1, 1, 1, 2, 2, 3])) throw new Error("stepAt: a pause is its step's");
   // Ranges of a 100-byte file: a suffix, past the end, none of it there, and the ones ignored
   for (const [hd, want] of [[undefined, null], ["bytes=0-", [0, 99]], ["bytes=10-19", [10, 19]], ["bytes=99-99", [99, 99]], ["bytes=90-200", [90, 99]], ["bytes=-10", [90, 99]], ["bytes=-200", [0, 99]],
     ["bytes=-0", false], ["bytes=100-", false], ["bytes=150-160", false], ["bytes=20-10", null], ["bytes=-", null], ["items=0-10", null], ["bytes=0-1,5-6", null], ["bytes=abc", null], [" bytes=0-1", null]])
@@ -476,8 +504,8 @@ async function demo() {
   if (shown !== "見ます。\n[（Read /x/a.rs）]\n答え]0;xです。" || st.answer !== "答え]0;xです。") throw new Error(`relay: ${JSON.stringify([shown, st.answer])}`);
   // Lines of another shape are passed over (one would stop the server); a failure marks the answer as not to keep
   const odd = { answer: "", bol: true };
-  for (const x of [null, 3, { type: "assistant", message: { content: "x" } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(x, odd);
-  if (odd.failed) throw new Error("relay: odd lines");
+  for (const x of [null, 3, { type: "assistant", message: { content: "x" } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }, { type: "stream_event", event: { delta: { type: "text_delta" } } }]) relay(x, odd); // a tool resets the answer: the text last
+  if (odd.failed || odd.answer !== "") throw new Error("relay: odd lines");
   relay({ type: "result", is_error: true, result: "x" }, odd);
   if (!odd.failed) throw new Error("relay: failed");
   if (relay({ type: "result", result: "最後\x1b" }, st) !== "" || st.answer !== "最後" || relay({ type: "result", is_error: true, result: "x" }, st) !== "\n失敗しました：x") throw new Error("relay: result");
@@ -552,11 +580,10 @@ function stepsOf(video) {
   video = resolve(video);
   const side = sidecar(video); // first: it may refuse the video
   const p = findStops(video);
-  const s = p.map(([stop]) => stop);
   const duration = Number(probe(video, "format=duration"));
   const sources = sourcesOf(side);
   const v = {
-    video, p, s, duration, side, sources, total: s.length + 1, heads: headings(sources, side), dir: cacheDir(video), qaFile: `${stem(video)}.qa.jsonl`,
+    video, p, duration, side, sources, total: p.length + 1, heads: headings(sources, side), dir: cacheDir(video), qaFile: `${stem(video)}.qa.jsonl`,
     startOf: (n) => range(p, duration, n)[0],
     endOf: (n) => range(p, duration, n)[1],
     framer: null,
@@ -618,7 +645,11 @@ function askClaude(v, n, q, png, out, dim) {
     setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
   };
   // One that runs on (stuck, or reading on and on) uses the reader's Claude usage: stopped, and not kept.
-  const late = setTimeout(() => { child.late = true; child.stop(); }, (Number(process.env.STEPS_ANSWER_SECONDS) || 300) * 1000);
+  // Not one that has said all and exited (its output closing below): that answer is whole.
+  const late = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { child.late = true; child.stop(); } }, (Number(process.env.STEPS_ANSWER_SECONDS) || 300) * 1000);
+  // Exited, its output is closed a second later even if something it started holds it: the answer is kept at close,
+  // and 終える waits for that.
+  child.on("exit", () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000).unref());
   child.stdin.on("error", () => {}); // gone before it read the question: its close says why
   child.stdin.end(prompt);
   const st = { answer: "", bol: true, failed: false };
@@ -641,12 +672,15 @@ function askClaude(v, n, q, png, out, dim) {
   });
   child.on("close", (code) => {
     clearTimeout(late);
-    // Cut short or failed partway: not kept, and that is said last (the page then offers no 消す)
+    // Kept only when it ended well. Cut short or failed partway (an error, a crash, a signal from elsewhere): not kept,
+    // and that is said last (the page then offers no 消す). Stopped here (esc, the page closed): the viewer says so.
+    const failed = st.failed || code !== 0;
     if (child.late) out("\n（時間切れで止めました。残していません）");
-    else if (code && !st.answer) out(`\n失敗しました（${code}）：${oneLine(err)}`);
-    else if (st.failed && st.answer.trim()) out("\n（残していません）");
+    else if (child.killed) {}
+    else if (failed && !st.answer.trim()) { if (!st.failed) out(`\n失敗しました（${code ?? child.signalCode}）：${oneLine(err)}`); }
+    else if (failed) out("\n（残していません）");
     try {
-      if (st.answer.trim() && !child.killed && !st.failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
+      if (st.answer.trim() && !child.killed && !child.late && !failed) put(v.qaFile, JSON.stringify({ video: v.video, step: n, scene, start, end, q, a: st.answer.trim(), at: child.at }) + "\n", true);
     } catch (e) { out(`\n問答を残せない：${oneLine(e.message)}`); }
   });
   return child;
@@ -659,7 +693,7 @@ function term(video) {
   process.stdout.write("探しています…");
   let v;
   try { v = stepsOf(video); } finally { process.stdout.write("\r\x1b[2K"); } // a refusal is printed on a line of its own
-  const { s, total, duration, startOf, endOf, side, heads, png } = v;
+  const { total, duration, startOf, endOf, side, heads, png } = v;
   // The frames sent to kitty, and its probe. The terminal is told it may delete them (t=t), but not all do.
   const tmp = mkdtempSync(join(tmpdir(), "steps-"));
   process.on("exit", () => rmSync(tmp, { recursive: true, force: true })); // however it ends, a crash while starting too
@@ -806,7 +840,7 @@ function term(video) {
     if (toEnd) {
       const [t0, s0] = [Date.now(), startOf(step)];
       auto = setInterval(() => {
-        const n = Math.min(s.filter((x) => x <= s0 + ((Date.now() - t0) / 1000) * speed).length + 1, total);
+        const n = Math.min(stepAt(v.p, s0 + ((Date.now() - t0) / 1000) * speed), total);
         if (n === step) return;
         step = n;
         where();
@@ -890,7 +924,8 @@ function term(video) {
     // The next key leaves the answer. Those that don't draw a step write under the picture: the step first.
     if (answered) {
       answered = false;
-      if (k === "P" || k === "<" || k === ">") return void draw(step, false).then(() => key(k));
+      // A message held while it answered (a send's URL) shows instead: this key only leaves the answer.
+      if (k === "P" || k === "<" || k === ">") return void draw(step, false).then(() => { if (!late) key(k); });
     }
     const twice = sure(armed, k, Date.now());
     if (armed && k !== "P") say(""); // any other key calls it off
@@ -947,7 +982,7 @@ function term(video) {
   // and the cursor (timg hides it while it plays) and line wrapping back.
   process.on("exit", () => {
     player?.kill("SIGKILL");
-    child?.kill();
+    child?.kill("SIGKILL"); // this process ends now: no timer left to KILL one that stays
     v.framer?.kill();
     try { process.stdout.write(`${kitty ? "\x1b_Ga=d,d=A,q=2\x1b\\" : ""}\x1b[?7h\x1b[?25h`); } catch {}
   });
@@ -1093,14 +1128,13 @@ function serve(video, port) {
     children.add(child);
     // The time it will be kept under, told first: the page can 消す it later
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-explain-at": child.at });
-    // Off the count when it exits: its output may stay open (something it started), and 終える waits on the count
-    child.once("exit", done);
+    // Off the count once its answer is kept (at close, a second after it exits at most): 終える waits on the count.
     child.on("close", () => { done(); res.end(); });
   };
 
   // However it ends (終える, ^C, the terminal closed): no claude left answering.
   process.on("exit", () => {
-    for (const c of children) c.kill();
+    for (const c of children) c.kill("SIGKILL"); // this process ends now: no timer left to KILL one that stays
     for (const f of frames) rmSync(f, { force: true });
     v.framer?.kill();
   });
@@ -1140,7 +1174,7 @@ try {
     const side = sidecar(mp4(video)); // first: it may refuse the video
     try { linkVideo(video, outDir); } catch (e) { console.error(e.message); process.exit(2); }
     const s = findStops(video);
-    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side)))); }
+    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side))), false, 0o644); } // a page to share
     catch (e) { if (e.code === "ELOOP") refuse(`${join(outDir, "index.html")} はリンクなので書かない`); throw e; }
     console.log(`${s.length + 1} steps → ${join(outDir, "index.html")}`);
   }

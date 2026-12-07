@@ -123,7 +123,7 @@ function stand(n) {
 // ponytail: at 2× that lateness is ~0.5 s of video, and the next caption may flicker in before the snap back; time the stop with a timer if it does.
 v.addEventListener("timeupdate", () => {
   if (auto) {
-    const n = Math.min(STOPS.filter(([x]) => x <= v.currentTime).length + 1, total);
+    const n = Math.min(STOPS.filter(([, go]) => go <= v.currentTime).length + 1, total);
     if (n !== step) { step = n; show(); }
     return;
   }
@@ -275,7 +275,7 @@ if (TOKEN) {
       }
       // Kept only if the agent said something: not when it failed before a word, ran too long and was stopped, or
       // couldn't be written (the server keeps nothing then)
-      if (!/\n(（[^\n]*残していません）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
+      if (!/\n(（(時間切れで止めました。)?残していません）|問答を残せない：.*)$/.test(s) && s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name === "AbortError") ad.append("\n（次の質問で止めました。残していません）");
       else ad.textContent = `聞けませんでした：${why(e)}`;
