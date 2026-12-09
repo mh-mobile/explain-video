@@ -20,8 +20,8 @@ import { demo as artitailDemo, send as artitailSend } from "./artitail.mjs";
 // presses → has read it). Played on to the end, the pauses play as they are.
 // A freeze that starts within `blip` s of the previous one's end is the same pause (a one-frame flicker), not a new step.
 // None at 0 (the first step would be empty), and none for a freeze that lasts to the end: the last step would be
-// nothing but the still tail. `keyTail`: the last freeze ended at a keyframe less than 0.6 s before the end, which
-// the encoder put in the still tail (it reads as a change), so that one lasts to the end too.
+// nothing but the still tail. `keyTail`: the last freeze ended less than 0.6 s before the end, and nothing moves after
+// that "change" (a keyframe the encoder put in the still tail reads as one), so that freeze lasts to the end too.
 // ponytail: stops are guessed from the picture; once a video has a timeline, take the stops from it instead.
 export function stops(log, blip = 0.25, keyTail = false) {
   const out = [];
@@ -214,8 +214,16 @@ export const label = (heads, scene) => oneLine(scene ? (heads[scene] ? `${heads[
 // viewer.html with the video's name, its stops, its sidecar and the server's token (null in a page that is only
 // files) put in. By functions: a $ in them would be a replacement pattern. The name as a URL (# or ? would end the
 // path), < escaped in the JSON ("</script>" in a heading would end the script).
-export const viewerPage = (html, name, stops, side, token = null) =>
-  html.replace(/__(VIDEO|STOPS|SIDE|TOKEN)__/g, (_, k) => (k === "VIDEO" ? encodeURIComponent(name) : JSON.stringify({ STOPS: stops, SIDE: side, TOKEN: token }[k]).replace(/</g, "\\u003c")));
+export const viewerPage = (html, name, stops, side, token = null, sound = null) =>
+  html.replace(/__(VIDEO|STOPS|SIDE|TOKEN|SOUND)__/g, (_, k) => (k === "VIDEO" ? encodeURIComponent(name) : JSON.stringify({ STOPS: stops, SIDE: side, TOKEN: token, SOUND: sound }[k]).replace(/</g, "\\u003c")));
+// What the page needs to know of the sound, from the file (a browser knows only once it has decoded some): whether
+// there is any (the 🔇 button), and whether step 1 says something (a voiced video plays it again once the sound is on;
+// not when its first scene is silent). With no voice.json, sound of another kind: taken as heard in step 1 too.
+export const soundOf = (video, side, sources, p, duration) => {
+  const audio = execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", video], { encoding: "utf8" }).trim() !== "";
+  const voiced = sources.some(([f]) => f === "voice.json");
+  return { audio, first: audio && (!voiced || spokenOf(sources, sceneAt(side, range(p, duration, 1)[1])) !== null) };
+};
 // A link to the video in outDir, for the page beside it. Only a link is replaced: what else has the video's name
 // there may be the video itself (outDir its own folder).
 export function linkVideo(video, outDir) {
@@ -343,6 +351,20 @@ async function demo() {
   const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const tmp = mkdtempSync(join(tmpdir(), "steps-test-"));
   try {
+    // From 2.6 s: still to the end; moving at once; still a moment, then moving; moving a moment, then still
+    const box = (from, to = 9) => {
+      const f = join(tmp, `tail-${from}-${to}.mp4`);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=160x90:d=3:r=30", "-f", "lavfi", "-i", "color=white:s=20x20:d=3:r=30", "-filter_complex", `[0][1]overlay=x='if(lt(t,1),t*60,60+(min(max(t,${from}),${to})-${from})*100)':y=30`, "-pix_fmt", "yuv420p", f]);
+      return f;
+    };
+    if (!stillFrom(box(9), 2.6) || stillFrom(box(2.6), 2.6) || stillFrom(box(2.8), 2.6) || stillFrom(box(2.6, 2.75), 2.6)) throw new Error("stillFrom");
+    // Sound: none; some, no voice.json; voiced with step 1 in a voiced scene, or in a silent one
+    const heardV = join(tmp, "heard.mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", box(9), "-f", "lavfi", "-i", "sine=d=3", "-shortest", "-c:v", "copy", heardV]);
+    const sd = { fps: 30, scenes: [{ name: "A", from: 0 }, { name: "B", from: 60 }] };
+    const vj = (o) => [["voice.json", JSON.stringify(o)]];
+    if (!eq([soundOf(box(9), sd, [], [[1, 2]], 3), soundOf(heardV, sd, [], [[1, 2]], 3), soundOf(heardV, sd, vj({ A: [{ text: "あ" }] }), [[1, 2]], 3), soundOf(heardV, sd, vj({ B: [{ text: "い" }] }), [[1, 2]], 3)],
+      [{ audio: false, first: false }, { audio: true, first: true }, { audio: true, first: true }, { audio: true, first: false }])) throw new Error("soundOf");
     const v = join(tmp, "v.mp4");
     writeFileSync(v, "video");
     try { linkVideo(v, tmp); throw new Error("linkVideo: took the video's own folder"); } catch (e) { if (e.message.startsWith("linkVideo")) throw e; }
@@ -602,13 +624,16 @@ const findStops = (video) => {
     put(file, JSON.stringify((c = { size, mtimeMs, filter: FREEZES, log: log.split("\n").filter((l) => l.includes("freeze_")).join("\n") })));
   }
   const last = Number(c.log.match(/freeze_end: ([\d.]+)\s*$/)?.[1]);
-  const tail = last && Number(probe(video, "format=duration")) - last < 0.6 && keyframeAt(video, last);
+  const tail = last && Number(probe(video, "format=duration")) - last < 0.6 && stillFrom(video, last);
   return stops(c.log, 0.25, tail);
 };
-// Whether a keyframe is at t s (a frame's length either way): a still tail's last "change" is often only that.
-const keyframeAt = (video, t) =>
-  execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-read_intervals", `${Math.max(0, t - 0.5)}%${t + 0.5}`, "-show_entries", "frame=pts_time", "-of", "csv=p=0", video], { encoding: "utf8" })
-    .split("\n").some((l) => l.trim() && Math.abs(Number(l) - t) < 0.02);
+// Whether the picture stands still from t s to the end. Seeking puts the time at 0 there, in ffmpeg's time as the
+// freezes are (a video that doesn't start at 0 has other times in ffprobe). A keyframe is no movement; a real one is.
+const stillFrom = (video, t) => {
+  const log = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -ss "$2" -i "$1" -vf freezedetect=n=-80dB:d=0.05 -an -f null - 2>&1`, "sh", video, String(t)], { encoding: "utf8" });
+  const s = log.match(/freeze_start: ([\d.]+)/);
+  return Boolean(s) && Number(s[1]) < 0.1 && !log.includes("freeze_end");
+};
 const probe = (video, entry) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", entry, "-of", "csv=p=0", video], { encoding: "utf8" }).trim();
 // The frame at t seconds, as a PNG. done: whether it was written (ffmpeg may be missing or fail).
 const still = (video, t, png) => {
@@ -1080,7 +1105,7 @@ function serve(video, port) {
   // header without asking first (CORS), and this server never says yes. Needed besides the cookie: SameSite doesn't
   // keep a page on another port of 127.0.0.1 from sending it.
   const token = randomBytes(16).toString("hex");
-  const page = viewerPage(viewerHtml(), basename(v.video), v.p, pageSide(v.side, v.heads), token);
+  const page = viewerPage(viewerHtml(), basename(v.video), v.p, pageSide(v.side, v.heads), token, soundOf(v.video, v.side, v.sources, v.p, v.duration));
   const children = new Set(); // claudes answering
   const frames = new Set(); // and the frames they were given
   let asking = 0; // answers on the way, from before their frame is written
@@ -1240,7 +1265,7 @@ try {
     const side = sidecar(mp4(video)); // first: it may refuse the video
     try { linkVideo(video, outDir); } catch (e) { console.error(e.message); process.exit(2); }
     const s = findStops(video);
-    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side))), false, 0o644); chmodSync(join(outDir, "index.html"), 0o644); } // a page to share (also one written 0600 before)
+    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side)), null, soundOf(video, side, sourcesOf(side), s, Number(probe(video, "format=duration")))), false, 0o644); chmodSync(join(outDir, "index.html"), 0o644); } // a page to share (also one written 0600 before)
     catch (e) { if (e.code === "ELOOP") refuse(`${join(outDir, "index.html")} はリンクなので書かない`); throw e; }
     console.log(`${s.length + 1} steps → ${join(outDir, "index.html")}`);
   }

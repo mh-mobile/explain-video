@@ -9,7 +9,7 @@
 // usage: node voice.mjs <topic>  |  node voice.mjs --self-test
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +72,7 @@ async function engine() {
   if (process.env.VOICEVOX_URL) return { url: process.env.VOICEVOX_URL.replace(/\/$/, ""), stop() {} };
   const url = "http://127.0.0.1:50021";
   const there = await answers(url);
-  if (there === true) return { url, stop() {} };
+  if (there === true) return { url, stop() {}, adopted: true };
   if (there === "other") throw new Error(`${url} を VOICEVOX でないものが使っている（止めるか、VOICEVOX_URL でエンジンを指す）`);
   if (!existsSync(RUN)) throw new Error(`VOICEVOX のエンジンがない（${RUN}）。SKILL の「声を付ける」のとおり入れるか、VOICEVOX のアプリを開いておく`);
   // Through sh, which stops the engine once our end of its stdin closes: when this ends, also when it is killed (-9),
@@ -89,7 +89,7 @@ async function engine() {
   }
   stop();
   // Another voice.mjs's engine took the port while this one started: use it.
-  if ((await answers(url)) === true) return { url, stop() {} };
+  if ((await answers(url)) === true) return { url, stop() {}, adopted: true };
   throw new Error(`VOICEVOX のエンジンが起動しない（${RUN}。Apple Silicon 用）${err.trim() ? `：\n${err.trim()}` : ""}`);
 }
 
@@ -99,7 +99,7 @@ async function call(url, path, init) {
   try {
     r = await fetch(`${url}${path}`, { ...init, signal: AbortSignal.timeout(120_000) });
   } catch (e) {
-    throw new Error(`VOICEVOX（${url}）が答えない：${e.cause?.code ?? e.name}。エンジンが止まったなら（ほかの voice.mjs が止めることもある）、流し直す`);
+    throw new Error(`VOICEVOX（${url}）が答えない：${e.cause?.code ?? e.name}。エンジンが止まったなら、流し直す`);
   }
   if (!r.ok) throw new Error(`VOICEVOX ${path.split("?")[0]}：${r.status} ${(await r.text()).slice(0, 200)}`);
   return r;
@@ -109,53 +109,69 @@ async function main(topic) {
   const linesFile = join(topic, "src", "lines.json");
   if (!existsSync(linesFile)) throw new Error(`${linesFile} がない`);
   const scenes = readLines(JSON.parse(readFileSync(linesFile, "utf8")));
-  const { url, stop } = await engine();
+  const { url, stop, adopted } = await engine();
   try {
-    const version = await (await call(url, "/version")).json();
-    const speakers = await (await call(url, "/speakers")).json();
-    const id = speakers.find((s) => s.name === SPEAKER)?.styles.find((s) => s.name === STYLE)?.id;
-    if (id === undefined) throw new Error(`VOICEVOX に ${SPEAKER}（${STYLE}）がいない`);
-    const dir = join(topic, "public", "voice");
-    mkdirSync(dir, { recursive: true });
-    const out = {};
-    const used = new Set();
-    let made = 0;
-    for (const [scene, lines] of scenes) {
-      out[scene] = [];
-      for (const [i, { text, yomi }] of lines.entries()) {
-        const name = `${keyOf(version, id, yomi)}.wav`;
-        const file = join(dir, name);
-        try {
-          if (!existsSync(file)) {
-            const q = await (await call(url, `/audio_query?speaker=${id}&text=${encodeURIComponent(yomi)}`, { method: "POST" })).json();
-            // Nothing to say (「……」, 「→」): a fraction of a second of silence, too short to be a step of its own.
-            if (!q.accent_phrases?.length) throw new Error("読む音がない。yomi に読みを書くか、行を消す");
-            const wav = Buffer.from(await (await call(url, `/synthesis?speaker=${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) })).arrayBuffer());
-            wavSeconds(wav); // a WAV, before it is kept: a broken one would be taken as made from then on
-            writeFileSync(`${file}.part`, wav);
-            renameSync(`${file}.part`, file);
-            made++;
-          }
-          used.add(name);
-          out[scene].push({ text, yomi, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
-        } catch (e) {
-          throw new Error(`${scene} の ${i + 1} 行目「${text}」：${e.message}`);
-        }
-      }
+    await speak(topic, scenes, url);
+  } catch (e) {
+    // An engine this didn't start went away (the app was quit, or the voice.mjs that started it ended): start one
+    // and go on (the lines made so far are kept).
+    if (!adopted || (await answers(url)) !== false) throw e;
+    console.log("VOICEVOX が止まったので、起動し直して続ける");
+    const again = await engine();
+    try {
+      await speak(topic, scenes, again.url);
+    } finally {
+      again.stop();
     }
-    // Lines that were changed or dropped
-    for (const f of readdirSync(dir)) if (WAV.test(f) && !used.has(f)) rmSync(join(dir, f));
-    writeFileSync(join(topic, "src", "voice.json"), `${JSON.stringify(out, null, 2)}\n`);
-    const parts = join(topic, "src", "voice.tsx");
-    const fresh = join(here, "voice", "voice.tsx");
-    if (!existsSync(parts)) copyFileSync(fresh, parts);
-    else if (readFileSync(parts, "utf8") !== readFileSync(fresh, "utf8"))
-      console.log(`src/voice.tsx は ${fresh} と違う（直したものなら、そのままでよい。古い写しなら写し直す）`);
-    const n = Object.values(out).flat();
-    console.log(`${n.length} 行（新しく ${made}）、${n.reduce((s, l) => s + l.sec, 0).toFixed(1)} 秒 → src/voice.json`);
   } finally {
     stop();
   }
+}
+
+async function speak(topic, scenes, url) {
+  const version = await (await call(url, "/version")).json();
+  const speakers = await (await call(url, "/speakers")).json();
+  const id = speakers.find((s) => s.name === SPEAKER)?.styles.find((s) => s.name === STYLE)?.id;
+  if (id === undefined) throw new Error(`VOICEVOX に ${SPEAKER}（${STYLE}）がいない`);
+  const dir = join(topic, "public", "voice");
+  mkdirSync(dir, { recursive: true });
+  const out = {};
+  const used = new Set();
+  let made = 0;
+  for (const [scene, lines] of scenes) {
+    out[scene] = [];
+    for (const [i, { text, yomi }] of lines.entries()) {
+      const name = `${keyOf(version, id, yomi)}.wav`;
+      const file = join(dir, name);
+      try {
+        if (!existsSync(file)) {
+          const q = await (await call(url, `/audio_query?speaker=${id}&text=${encodeURIComponent(yomi)}`, { method: "POST" })).json();
+          // Nothing to say (「……」, 「→」): a fraction of a second of silence, too short to be a step of its own.
+          if (!q.accent_phrases?.length) throw new Error("読む音がない。yomi に読みを書くか、行を消す");
+          const wav = Buffer.from(await (await call(url, `/synthesis?speaker=${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) })).arrayBuffer());
+          wavSeconds(wav); // a WAV, before it is kept: a broken one would be taken as made from then on
+          writeFileSync(`${file}.part`, wav);
+          renameSync(`${file}.part`, file);
+          made++;
+        }
+        used.add(name);
+        out[scene].push({ text, yomi, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
+      } catch (e) {
+        throw new Error(`${scene} の ${i + 1} 行目「${text}」：${e.message}`);
+      }
+    }
+  }
+  // Lines that were changed or dropped; a .part only when old (it may be another voice.mjs's, being written)
+  for (const f of readdirSync(dir))
+    if (WAV.test(f) && !used.has(f) && !(f.endsWith(".part") && Date.now() - statSync(join(dir, f)).mtimeMs < 60_000)) rmSync(join(dir, f));
+  writeFileSync(join(topic, "src", "voice.json"), `${JSON.stringify(out, null, 2)}\n`);
+  const parts = join(topic, "src", "voice.tsx");
+  const fresh = join(here, "voice", "voice.tsx");
+  if (!existsSync(parts)) copyFileSync(fresh, parts);
+  else if (readFileSync(parts, "utf8") !== readFileSync(fresh, "utf8"))
+    console.log(`src/voice.tsx は ${fresh} と違う（直したものなら、そのままでよい。古い写しなら写し直す）`);
+  const n = Object.values(out).flat();
+  console.log(`${n.length} 行（新しく ${made}）、${n.reduce((s, l) => s + l.sec, 0).toFixed(1)} 秒 → src/voice.json`);
 }
 
 function selfTest() {

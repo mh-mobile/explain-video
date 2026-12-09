@@ -82,6 +82,8 @@ const STOPS = __STOPS__;
 const SIDE = __SIDE__;
 // The server's, when steps.mjs --serve made the page (asking, sending and 終える go to it); null as files.
 const TOKEN = __TOKEN__;
+// From steps.mjs: { audio, first }: whether the video has sound, and whether its step 1 says something.
+const SOUND = __SOUND__;
 const sceneAt = (t) => SIDE?.scenes?.findLast((c) => c.from <= Math.round(t * SIDE.fps))?.name ?? null;
 const v = document.getElementById("v");
 const total = STOPS.length + 1;
@@ -169,12 +171,11 @@ pace(0);
 v.onclick = next;
 // Voiced videos: browsers play sound only after a key or click, so step 1 first plays muted. The first key or click
 // that lets it turns the sound on (not Esc, Shift or ⌘: unmuted then, the video would be paused), and until step 1 has
-// been played with sound, → and A play it (again) rather than step 2. M and the 🔇 button turn it off and on.
+// been played with sound, → and A play it (again) rather than step 2, if it says something. M and 🔇 turn it off and on.
 const sound = document.getElementById("sound");
-const hasAudio = () => Boolean(v.mozHasAudio || v.webkitAudioDecodedByteCount > 0 || v.audioTracks?.length);
 let heard = false; // the sound was turned on, or off, by hand
 let heard1 = false; // step 1 was played with sound
-const after = () => (step === 1 && !heard1 && !v.muted && hasAudio() ? 1 : step + 1);
+const after = () => (step === 1 && !heard1 && !v.muted && SOUND?.first ? 1 : step + 1);
 // Without navigator.userActivation (Safari before 16.4), the keys that are no activation by themselves.
 const counts = (e) => (navigator.userActivation ? navigator.userActivation.isActive : e.type === "click" || !["Shift", "Control", "Alt", "Meta", "Escape", "CapsLock"].includes(e.key));
 for (const t of ["keydown", "click"]) addEventListener(t, (e) => {
@@ -185,13 +186,15 @@ for (const t of ["keydown", "click"]) addEventListener(t, (e) => {
 const toggleSound = () => { heard = true; v.muted = !v.muted; };
 sound.onclick = toggleSound;
 const showSound = () => {
-  if (!hasAudio()) return;
-  sound.hidden = false;
   sound.textContent = v.muted ? "🔇" : "🔊";
   sound.title = v.muted ? "音を出す（M）" : "音を消す（M）";
 };
-v.addEventListener("volumechange", showSound);
-v.addEventListener("timeupdate", showSound);
+if (SOUND?.audio) {
+  sound.hidden = false;
+  showSound();
+  v.addEventListener("volumechange", showSound);
+  document.querySelector(".hint").textContent += "　M 音";
+}
 addEventListener("keydown", (e) => {
   if (e.isComposing || e.target.closest?.("textarea")) return; // typing a question
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }
@@ -223,7 +226,7 @@ if (TOKEN) {
   const why = (e) => (e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message);
   // The keys only, the words on hover: with the four buttons, the long hint would push them to a second line
   const hint = document.querySelector(".hint");
-  Object.assign(hint, { title: `${hint.textContent}　? 質問`, textContent: "→ ← R A < > ?" });
+  Object.assign(hint, { title: `${hint.textContent}　? 質問`, textContent: `→ ← R A < > ${SOUND?.audio ? "M " : ""}?` });
   const panels = [$("askp"), $("donep")];
   const open = (p) => panels.forEach((x) => x.classList.toggle("open", x === p));
   const isOpen = (p) => p.classList.contains("open");
