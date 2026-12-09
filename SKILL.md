@@ -200,7 +200,7 @@ node <ev>/steps.mjs --send <mp4>
 - 答える claude には、動画のファイルから来るもの（場面の名前、見出し、TSX、前の問答、パス）を、プロンプトの最後の JSON にまとめて渡す。前の問答は、その一歩の最後の 3 つだけ、答えは 2000 字まで。答えは 5 分で止める（`STEPS_ANSWER_SECONDS` で変えられる。試験用）。
 - `steps.mjs <mp4> <出力フォルダー>` は、サーバーなしで開ける静的なページを書き出すだけ（質問はできない）。ページには、見せるもの（場面、fps、コンポジション、見出し）だけを入れ、パスは入れない。
 - `node <ev>/steps.mjs --self-test`（一歩の区切り、場面の求め方、コンポーネントの切り出し、コンポジションのファイルの求め方、mp4 の名前、ページへの埋め込み、送るソースの一覧、ArtiTail の URL と答えの確かめ方、動画へのリンク、鍵と cookie、リンクの拒否、名前のない動画、リンクをたどらない書き込み、消す、プロンプトの JSON と前の問答の上限、書き出すページにパスがないこと）。
-- `voice.mjs` と `voice/voice.tsx`：声（3 の「声を付ける」）。`node <ev>/voice.mjs --self-test`（WAV の長さ、`lines.json` の読み方、声のキャッシュの鍵）。一歩が行ごとに切れるかは、描画した mp4 の区切り（`stops`）が、各行の声の [始まり, 終わり] を含むかで確かめる。字幕の色だけを変えると、`.` や `、` の所で画面の変化が小さすぎ、止まったと見なされて一歩が途中で切れた。
+- `voice.mjs` と `voice/voice.tsx`：声（3 の「声を付ける」）。`node <ev>/voice.mjs --self-test`（WAV の長さ、`lines.json` の読み方、声のキャッシュの鍵）。一歩が行ごとに切れるかは、描画した mp4 の区切り（`stops`）が、各行の声の [始まり, 終わり] を含むかで確かめる。字幕の色だけを変えると、`.` や `、` の所で画面の変化が小さすぎ、止まったと見なされて一歩が途中で切れた。音は、headless Chrome を `--autoplay-policy=user-gesture-required` で開き、CDP でキーとクリックを送って、`v.muted` が false、`v.paused` が false になるかで確かめる（この指定がないと、消音でなくても自動再生が通り、試験にならない）。声付きの場面の字幕は TSX にないので、`?` のプロンプトには `lines.json` のその場面の行を `spoken` として入れ、ArtiTail にも `lines.json` を送る。
 - `artitail.mjs`：ArtiTail に送る処理。explain-html にも同じファイルがある。直すときは両方を同じにする（入れ方が clone なので、共有のパッケージにはしない）。
 - render.mjs は、題材のフォルダーへ移ってから描画する。Remotion は、作業フォルダーから上にたどって最初の package.json の横（土台の `node_modules/.remotion`）にブラウザーを置くので、ほかの場所で動かすと、そこにもう一度ダウンロードする。まとめのキャッシュは入口のファイルごとに約 250 MB できるので、作らない。
 - キー操作は tmux で確かめられる（`tmux send-keys` と `~/.cache/steps/…/state.json`）。画質は Ghostty で見る。届いたキーは `STEPS_KEYLOG=<file>` で記録できる。Ghostty の AppleScript の `input text` は ESC を空白に変えるので、矢印キーの試験には使えない。
