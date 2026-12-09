@@ -76,8 +76,9 @@ const Said: React.FC<{ readonly at: number; readonly frames: number; readonly te
   );
 };
 
-// The scene's lines and their voices, one after another, the last `keep` of them on screen: a line below the
-// frame would move nothing, and its step would run into the one before. Put it where the captions go.
+// The scene's lines and their voices, one after another, the last `keep` of those begun on screen: a line below the
+// frame would move nothing, and its step would run into the one before. Lines to come take no room. Put it where the
+// captions go.
 export const Spoken: React.FC<{ readonly scene: string; readonly size?: number; readonly keep?: number }> = ({ scene, size = 40, keep = 4 }) => {
   const { fps } = useVideoConfig();
   const frame = useCurrentFrame();
@@ -90,7 +91,7 @@ export const Spoken: React.FC<{ readonly scene: string; readonly size?: number; 
           <Audio src={staticFile(l.wav)} />
         </Sequence>
       ))}
-      {lines.map((l, i) => (i < now - keep ? null : <Said key={i} at={l.at} frames={l.frames} text={l.text} size={size} />))}
+      {lines.map((l, i) => (i < now - keep || i >= now ? null : <Said key={i} at={l.at} frames={l.frames} text={l.text} size={size} />))}
       <Credit />
     </>
   );

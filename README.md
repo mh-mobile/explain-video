@@ -28,8 +28,9 @@ done, it reads your questions and answers and tells the original work what you l
   an answer in the terminal, and an answer still running after 5 minutes is stopped (neither is saved).
 - **Voice it with ずんだもん (optional).** Asked for it, the agent has the
   [VOICEVOX](https://voicevox.hiroshiba.jp) engine read each caption line in ずんだもん's voice (`voice.mjs`).
-  Each step then plays one spoken line. The browser viewer turns the sound on at the first key or click and
-  plays the first step again, heard (`m` mutes); the terminal viewer stays silent. The video shows the
+  Each step then plays one spoken line. The browser viewer turns the sound on at the first key or click
+  (it can't before), and the first `→` after that plays the first step again, heard (`m` or 🔇 mutes);
+  the terminal viewer stays silent. The video shows the
   credit `VOICEVOX:ずんだもん` that the [terms](https://zunko.jp/con_ongen_kiyaku.html) ask for; they also rule
   out politics, religion, and attacking or backing a person or group, so the agent leaves such topics silent.
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
@@ -54,10 +55,10 @@ next to the video.
 ### What leaves your machine
 
 - `?` runs `claude -p`, which sends your question, the frame, and what it reads in the topic folder
-  (the scene's TSX, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code
+  (the scene's TSX or, voiced, its captions and readings, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code
   session does. It can only read (`--restricted`, Read/Grep/Glob, the topic folder).
 - `P` uploads the mp4, its TSX (and for a voiced video `lines.json` and `voice.json`, the captions and their
-  readings, which `?` also sends), `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you set. Nothing
+  readings), `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you set. Nothing
   is sent without it. Don't put secrets in those files, and look at the Q&A first: an answer may quote
   code from `repos/`.
 
@@ -87,7 +88,8 @@ Then type `/explain-video` with a topic in a new Claude Code session. The first 
 once into `~/.explain-video/`.
 
 To uninstall, remove the link, `~/explain-video`, `~/.explain-video/` (your videos too) and `~/.cache/steps/`,
-and with the voice engine `~/Library/Application Support/voicevox-engine/`.
+and, if you used the voice engine but not the VOICEVOX app (which keeps its dictionary there too),
+`~/Library/Application Support/voicevox-engine/`.
 
 Codex should work too (it finds and reads the skill with codex-cli 0.167; a whole run is untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
 

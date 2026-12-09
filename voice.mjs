@@ -18,7 +18,7 @@ const SPEAKER = "ずんだもん"; // voice.tsx shows the credit the terms ask f
 const STYLE = "ノーマル";
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN = join(homedir(), ".explain-video", "voicevox", "engine", "run");
-export const WAV = /^[0-9a-f]{16}\.wav$/; // the names made here: other sounds in public/voice/ stay
+export const WAV = /^[0-9a-f]{16}\.wav(\.part)?$/; // the names made here (and one left half-written): other sounds in public/voice/ stay
 
 // Seconds of sound in a WAV: the data chunk's bytes over the fmt chunk's byte rate. The chunks are walked,
 // since a header may carry others (LIST) before data.
@@ -55,7 +55,8 @@ export const readLines = (json) => {
   });
 };
 
-// Everything that changes the sound is in the key.
+// What changes the sound is in the key: the reading, the speaker and the engine's version. Not an engine's user
+// dictionary, which voice.mjs doesn't use (the VOICEVOX app's may have words in it: run with a fresh public/voice/).
 export const keyOf = (engine, speaker, yomi) => createHash("sha256").update(JSON.stringify([engine, speaker, yomi])).digest("hex").slice(0, 16);
 
 // true: VOICEVOX answers there; "other": something else does; false: nothing does.
@@ -87,6 +88,8 @@ async function engine() {
     await new Promise((r) => setTimeout(r, 500));
   }
   stop();
+  // Another voice.mjs's engine took the port while this one started: use it.
+  if ((await answers(url)) === true) return { url, stop() {} };
   throw new Error(`VOICEVOX のエンジンが起動しない（${RUN}。Apple Silicon 用）${err.trim() ? `：\n${err.trim()}` : ""}`);
 }
 
@@ -144,7 +147,10 @@ async function main(topic) {
     for (const f of readdirSync(dir)) if (WAV.test(f) && !used.has(f)) rmSync(join(dir, f));
     writeFileSync(join(topic, "src", "voice.json"), `${JSON.stringify(out, null, 2)}\n`);
     const parts = join(topic, "src", "voice.tsx");
-    if (!existsSync(parts)) copyFileSync(join(here, "voice", "voice.tsx"), parts);
+    const fresh = join(here, "voice", "voice.tsx");
+    if (!existsSync(parts)) copyFileSync(fresh, parts);
+    else if (readFileSync(parts, "utf8") !== readFileSync(fresh, "utf8"))
+      console.log(`src/voice.tsx は ${fresh} と違う（直したものなら、そのままでよい。古い写しなら写し直す）`);
     const n = Object.values(out).flat();
     console.log(`${n.length} 行（新しく ${made}）、${n.reduce((s, l) => s + l.sec, 0).toFixed(1)} 秒 → src/voice.json`);
   } finally {
@@ -175,7 +181,7 @@ function selfTest() {
   for (const bad of [[], {}, { A: [] }, { A: "あ" }, { A: [""] }, { A: [{ yomi: "あ" }] }, { A: [{ text: "あ", yomi: " " }] }, { A: [null] }])
     throws(() => readLines(bad), `readLines ${JSON.stringify(bad)}`);
   eq(keyOf("0.26.2", 3, "あ") === keyOf("0.26.2", 3, "あ"), true, "keyOf same");
-  eq([WAV.test(`${keyOf("0.26.2", 3, "あ")}.wav`), WAV.test("pop.wav"), WAV.test("0123456789abcdef.wav.part")], [true, false, false], "WAV: only the names made here");
+  eq([WAV.test(`${keyOf("0.26.2", 3, "あ")}.wav`), WAV.test("0123456789abcdef.wav.part"), WAV.test("pop.wav"), WAV.test("0123456789abcdef.wav.bak")], [true, true, false, false], "WAV: only the names made here");
   eq(new Set([keyOf("0.26.2", 3, "あ"), keyOf("0.26.3", 3, "あ"), keyOf("0.26.2", 1, "あ"), keyOf("0.26.2", 3, "い")]).size, 4, "keyOf differs");
   console.log("voice self-test ok");
 }
