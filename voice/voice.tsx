@@ -5,40 +5,51 @@
 // picture stands still only once the voice ends: each step plays one line to its end.
 import { Audio } from "@remotion/media";
 import type React from "react";
-import { Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { Appear, DIM, GREEN } from "./parts";
+import { interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { clamp, DIM, GREEN } from "./parts";
+import written from "./lines.json";
 import timings from "./voice.json";
 
-type Line = { readonly text: string; readonly wav: string; readonly sec: number };
+type Line = { readonly text: string; readonly yomi?: string; readonly wav: string; readonly sec: number };
 const all: Readonly<Record<string, readonly Line[]>> = timings;
+
+// voice.json is made from lines.json: one edited since would show and say the old lines, and answers would be about them.
+const said = (l: Readonly<Record<string, readonly (string | { readonly text: string; readonly yomi?: string })[]>>) =>
+  JSON.stringify(Object.entries(l).map(([scene, lines]) => [scene, lines.map((x) => (typeof x === "string" ? [x, x] : [x.text, x.yomi ?? x.text]))]));
+if (said(written) !== said(all as Readonly<Record<string, readonly { readonly text: string; readonly yomi?: string }[]>>))
+  throw new Error("lines.json が voice.json と違う：node <ev>/voice.mjs <フォルダー> を流し直す");
 
 export const LEAD = 0.7; // the first line starts after the 0.5 s fade into the scene
 export const GAP = 0.9; // the picture stands still this long after each line (the viewer needs 0.6 s)
+const SHORTEST = 0.6; // the bars move at least this long: a moment's movement between two stills is no step
 
 const linesOf = (scene: string) => {
   const l = all[scene];
   if (!l?.length) throw new Error(`voice.json に ${scene} がない：lines.json に書いて voice.mjs を流し直す`);
   return l;
 };
+const length = (l: Line) => Math.max(l.sec, SHORTEST);
 
 // When line i of a scene starts, in seconds from the scene's start. Time other things in the scene by it.
-export const lineAt = (scene: string, i: number) => LEAD + linesOf(scene).slice(0, i).reduce((s, l) => s + l.sec + GAP, 0);
+export const lineAt = (scene: string, i: number) => LEAD + linesOf(scene).slice(0, i).reduce((s, l) => s + length(l) + GAP, 0);
 
 // The scene's length for SCENES: its lines, then a still stretch before the fade to the next scene.
 export const voiced = (scene: string) => {
   const l = linesOf(scene);
-  return lineAt(scene, l.length - 1) + l[l.length - 1].sec + GAP + 0.5;
+  return lineAt(scene, l.length - 1) + length(l[l.length - 1]) + GAP + 0.5;
 };
 
-// One line: shown dim when the voice starts, lit up to the character being spoken. The bars beside it move while
-// it is spoken: lighting small characters (. 、 spaces) changes too few pixels, and the viewer would cut a step there.
+// One line: shown dim when the voice starts, lit at an even pace over the voice's length (not to the sound: a reading
+// may be longer than the text). The bars beside it move while it is spoken: lighting small characters (. 、 spaces)
+// changes too few pixels, and the viewer would cut a step there.
 const Said: React.FC<{ readonly at: number; readonly frames: number; readonly text: string; readonly size: number }> = ({ at, frames, text, size }) => {
   const frame = useCurrentFrame();
   const chars = [...text];
   const lit = (Math.max(0, frame - at) / frames) * chars.length;
   const on = frame >= at && frame < at + frames;
+  // In at once, though faint: a fade from nothing moves too few pixels at first, and the step would start after the voice.
   return (
-    <Appear at={at}>
+    <div style={{ opacity: frame < at ? 0 : interpolate(frame, [at, at + 6], [0.4, 1], clamp) }}>
       <div style={{ display: "flex", gap: 24, alignItems: "flex-start", fontSize: size, lineHeight: 1.45 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "center", height: size * 1.45, flexShrink: 0 }}>
           {[0, 1, 2, 3, 4].map((i) => (
@@ -61,27 +72,25 @@ const Said: React.FC<{ readonly at: number; readonly frames: number; readonly te
           ))}
         </div>
       </div>
-    </Appear>
+    </div>
   );
 };
 
-// The scene's lines and their voices, one after another. Put it where the captions go.
-export const Spoken: React.FC<{ readonly scene: string; readonly size?: number }> = ({ scene, size = 40 }) => {
+// The scene's lines and their voices, one after another, the last `keep` of them on screen: a line below the
+// frame would move nothing, and its step would run into the one before. Put it where the captions go.
+export const Spoken: React.FC<{ readonly scene: string; readonly size?: number; readonly keep?: number }> = ({ scene, size = 40, keep = 4 }) => {
   const { fps } = useVideoConfig();
+  const frame = useCurrentFrame();
+  const lines = linesOf(scene).map((l, i) => ({ ...l, at: Math.round(lineAt(scene, i) * fps), frames: Math.max(1, Math.round(length(l) * fps)) }));
+  const now = lines.filter((l) => l.at <= frame).length;
   return (
     <>
-      {linesOf(scene).map((l, i) => {
-        const at = Math.round(lineAt(scene, i) * fps);
-        const frames = Math.max(1, Math.round(l.sec * fps));
-        return (
-          <div key={i}>
-            <Sequence from={at} durationInFrames={frames + 1} layout="none">
-              <Audio src={staticFile(l.wav)} />
-            </Sequence>
-            <Said at={at} frames={frames} text={l.text} size={size} />
-          </div>
-        );
-      })}
+      {lines.map((l, i) => (
+        <Sequence key={i} from={l.at} durationInFrames={Math.round(l.sec * fps) + 1} layout="none">
+          <Audio src={staticFile(l.wav)} />
+        </Sequence>
+      ))}
+      {lines.map((l, i) => (i < now - keep ? null : <Said key={i} at={l.at} frames={l.frames} text={l.text} size={size} />))}
       <Credit />
     </>
   );

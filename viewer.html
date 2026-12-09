@@ -54,7 +54,8 @@
   <span id="speed"></span>
   <button id="faster" aria-label="速く">&gt;</button>
   <span id="pos"></span>
-  <span class="hint">クリック / → 次へ　← 前へ　R もう一度　A 自動再生　&lt; &gt; 速さ</span>
+  <button id="sound" hidden></button>
+  <span class="hint">クリック / → 次へ　← 前へ　R もう一度　A 自動再生　&lt; &gt; 速さ　M 音</span>
   <span id="served">
     <button id="ask" title="この一歩について質問する（?）">? 質問</button>
     <button id="talk" title="これまでの問答を開く・閉じる">問答（0）</button>
@@ -136,7 +137,7 @@ v.addEventListener("ended", () => { auto = false; show(); });
 function toggleAuto() {
   if (auto) { auto = false; stand(step); return; }
   auto = true;
-  play(step < total ? step + 1 : 1);
+  play(replay || step >= total ? 1 : step + 1);
 }
 
 function play(n) {
@@ -154,7 +155,7 @@ function back() {
 
 // Moving by hand stops playing to the end, and goes on from the step it had reached.
 const hand = (f) => () => { auto = false; f(); };
-const next = hand(() => play(step + 1));
+const next = hand(() => play(replay ? 1 : step + 1));
 const prev = hand(back);
 const again = hand(() => play(step));
 document.getElementById("next").onclick = next;
@@ -165,8 +166,30 @@ document.getElementById("slower").onclick = () => pace(-1);
 document.getElementById("faster").onclick = () => pace(1);
 pace(0);
 v.onclick = next;
-// Voiced videos: the first play is muted, as browsers allow only that without a key or click; any key or click turns the sound on.
-for (const t of ["keydown", "click"]) addEventListener(t, () => { v.muted = false; }, { capture: true });
+// Voiced videos: browsers play sound only after a key or click, so step 1 first plays muted. The first key or click
+// that lets it turns the sound on (not Esc, Shift or ⌘: unmuted then, the video would be paused), and → or A then plays
+// step 1 again, heard, if it's still there. M and the 🔇 button turn it off and on.
+const sound = document.getElementById("sound");
+const hasAudio = () => Boolean(v.mozHasAudio || v.webkitAudioDecodedByteCount > 0 || v.audioTracks?.length);
+let heard = false; // the sound was turned on, or off, by hand
+let replay = false; // this key or click turned it on, with step 1 not heard
+for (const t of ["keydown", "click"]) addEventListener(t, (e) => {
+  if (heard || e.target === sound || (t === "keydown" && (e.key === "m" || e.key === "M")) || navigator.userActivation?.isActive === false) return;
+  heard = true;
+  v.muted = false;
+  replay = step === 1 && hasAudio();
+  setTimeout(() => (replay = false));
+}, { capture: true });
+const toggleSound = () => { heard = true; v.muted = !v.muted; };
+sound.onclick = toggleSound;
+const showSound = () => {
+  if (!hasAudio()) return;
+  sound.hidden = false;
+  sound.textContent = v.muted ? "🔇" : "🔊";
+  sound.title = v.muted ? "音を出す（M）" : "音を消す（M）";
+};
+v.addEventListener("volumechange", showSound);
+v.addEventListener("timeupdate", showSound);
 addEventListener("keydown", (e) => {
   if (e.isComposing || e.target.closest?.("textarea")) return; // typing a question
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }
@@ -174,6 +197,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "r" || e.key === "R") again();
   else if (e.key === "a" || e.key === "A") toggleAuto();
   else if (e.key === "<" || e.key === ">") pace(e.key === ">" ? 1 : -1);
+  else if (e.key === "m" || e.key === "M") toggleSound();
 });
 window.go = play;
 
@@ -197,7 +221,7 @@ if (TOKEN) {
   const why = (e) => (e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message);
   // The keys only, the words on hover: with the four buttons, the long hint would push them to a second line
   const hint = document.querySelector(".hint");
-  Object.assign(hint, { title: `${hint.textContent}　? 質問`, textContent: "→ ← R A < > ?" });
+  Object.assign(hint, { title: `${hint.textContent}　? 質問`, textContent: "→ ← R A < > M ?" });
   const panels = [$("askp"), $("donep")];
   const open = (p) => panels.forEach((x) => x.classList.toggle("open", x === p));
   const isOpen = (p) => p.classList.contains("open");

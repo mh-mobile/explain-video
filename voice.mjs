@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Optional: speaks a topic's lines with VOICEVOX (ずんだもん), for voice.tsx.
 //   in:  <topic>/src/lines.json  {"Scene": ["画面の字", {"text": "画面の字", "yomi": "読み"}, …]}
-//   out: <topic>/public/voice/<key>.wav   one per line (kept while the line, reading and engine stay the same)
-//        <topic>/src/voice.json           {"Scene": [{"text", "wav", "sec"}]}  (made here: don't edit)
+//   out: <topic>/public/voice/<key>.wav   one per line (kept while its reading, the speaker and the engine's version stay)
+//        <topic>/src/voice.json           {"Scene": [{"text", "yomi", "wav", "sec"}]}  (made here: don't edit)
 //        <topic>/src/voice.tsx            the parts that play them (copied once; the topic's copy may be changed)
-// The engine: VOICEVOX_URL if set; else 127.0.0.1:50021 if one answers there; else the one under
-// ~/.explain-video/voicevox/, started here and stopped when this ends.
+// The engine: VOICEVOX_URL if set; else 127.0.0.1:50021 if one answers there (the VOICEVOX app); else
+// ~/.explain-video/voicevox/engine/run, started here and stopped when this ends, however it ends.
 // usage: node voice.mjs <topic>  |  node voice.mjs --self-test
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 const SPEAKER = "ずんだもん"; // voice.tsx shows the credit the terms ask for: "VOICEVOX:ずんだもん"
 const STYLE = "ノーマル";
 const here = dirname(fileURLToPath(import.meta.url));
+const RUN = join(homedir(), ".explain-video", "voicevox", "engine", "run");
+export const WAV = /^[0-9a-f]{16}\.wav$/; // the names made here: other sounds in public/voice/ stay
 
 // Seconds of sound in a WAV: the data chunk's bytes over the fmt chunk's byte rate. The chunks are walked,
 // since a header may carry others (LIST) before data.
@@ -38,7 +40,7 @@ export const wavSeconds = (b) => {
 
 // The scenes and their lines, each as {text, yomi}.
 export const readLines = (json) => {
-  if (!json || typeof json !== "object" || Array.isArray(json)) throw new Error('lines.json は {"場面名": ["字幕", …]} の形');
+  if (!json || typeof json !== "object" || Array.isArray(json) || !Object.keys(json).length) throw new Error('lines.json は {"場面名": ["字幕", …]} の形（場面 1 つ以上）');
   return Object.entries(json).map(([scene, lines]) => {
     if (!Array.isArray(lines) || !lines.length) throw new Error(`${scene}：字幕の配列（1 行以上）を書く`);
     return [
@@ -56,48 +58,46 @@ export const readLines = (json) => {
 // Everything that changes the sound is in the key.
 export const keyOf = (engine, speaker, yomi) => createHash("sha256").update(JSON.stringify([engine, speaker, yomi])).digest("hex").slice(0, 16);
 
+// true: VOICEVOX answers there; "other": something else does; false: nothing does.
 const answers = async (url) => {
   try {
-    return (await fetch(`${url}/version`, { signal: AbortSignal.timeout(2000) })).ok;
+    return (await fetch(`${url}/version`, { signal: AbortSignal.timeout(2000) })).ok || "other";
   } catch {
     return false;
   }
 };
 
-// The engine's run, under ~/.explain-video/voicevox/ (where the SKILL unpacks it).
-const findRun = (dir, depth = 3) => {
-  if (!existsSync(dir)) return null;
-  for (const f of readdirSync(dir)) {
-    const p = join(dir, f);
-    if (f === "run" && statSync(p).isFile()) return p;
-    if (depth > 1 && statSync(p).isDirectory()) {
-      const r = findRun(p, depth - 1);
-      if (r) return r;
-    }
-  }
-  return null;
-};
-
 async function engine() {
   if (process.env.VOICEVOX_URL) return { url: process.env.VOICEVOX_URL.replace(/\/$/, ""), stop() {} };
   const url = "http://127.0.0.1:50021";
-  if (await answers(url)) return { url, stop() {} };
-  const run = findRun(join(homedir(), ".explain-video", "voicevox"));
-  if (!run) throw new Error("VOICEVOX のエンジンがない。SKILL の「声を付ける」のとおり ~/.explain-video/voicevox/ に入れる");
-  const child = spawn(run, ["--host", "127.0.0.1", "--port", "50021"], { stdio: "ignore" });
-  const stop = () => child.exitCode === null && child.kill();
-  process.on("exit", stop);
-  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(signal, () => process.exit(code));
+  const there = await answers(url);
+  if (there === true) return { url, stop() {} };
+  if (there === "other") throw new Error(`${url} を VOICEVOX でないものが使っている（止めるか、VOICEVOX_URL でエンジンを指す）`);
+  if (!existsSync(RUN)) throw new Error(`VOICEVOX のエンジンがない（${RUN}）。SKILL の「声を付ける」のとおり入れるか、VOICEVOX のアプリを開いておく`);
+  // Through sh, which stops the engine once our end of its stdin closes: when this ends, also when it is killed (-9),
+  // so no engine is left behind to be taken for the app's next time. sh ends when the engine does.
+  const child = spawn("sh", ["-c", 'exec 3<&0; "$0" --host 127.0.0.1 --port 50021 </dev/null & e=$!; { read _ <&3; kill $e 2>/dev/null; } & wait $e', RUN], { stdio: ["pipe", "ignore", "pipe"] });
+  let err = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (d) => (err = (err + d).slice(-1500)));
+  child.on("error", (e) => (err = e.message));
+  const stop = () => child.stdin.end();
   for (let i = 0; i < 240 && child.exitCode === null; i++) {
-    if (await answers(url)) return { url, stop };
+    if ((await answers(url)) === true) return { url, stop };
     await new Promise((r) => setTimeout(r, 500));
   }
   stop();
-  throw new Error(`VOICEVOX のエンジンが起動しない：${run}`);
+  throw new Error(`VOICEVOX のエンジンが起動しない（${RUN}。Apple Silicon 用）${err.trim() ? `：\n${err.trim()}` : ""}`);
 }
 
+// A minute or two for a long line on the CPU; never for ever.
 async function call(url, path, init) {
-  const r = await fetch(`${url}${path}`, init);
+  let r;
+  try {
+    r = await fetch(`${url}${path}`, { ...init, signal: AbortSignal.timeout(120_000) });
+  } catch (e) {
+    throw new Error(`VOICEVOX（${url}）が答えない：${e.cause?.code ?? e.name}。エンジンが止まったなら（ほかの voice.mjs が止めることもある）、流し直す`);
+  }
   if (!r.ok) throw new Error(`VOICEVOX ${path.split("?")[0]}：${r.status} ${(await r.text()).slice(0, 200)}`);
   return r;
 }
@@ -119,21 +119,29 @@ async function main(topic) {
     let made = 0;
     for (const [scene, lines] of scenes) {
       out[scene] = [];
-      for (const { text, yomi } of lines) {
+      for (const [i, { text, yomi }] of lines.entries()) {
         const name = `${keyOf(version, id, yomi)}.wav`;
         const file = join(dir, name);
-        if (!existsSync(file)) {
-          const q = await (await call(url, `/audio_query?speaker=${id}&text=${encodeURIComponent(yomi)}`, { method: "POST" })).json();
-          const wav = Buffer.from(await (await call(url, `/synthesis?speaker=${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) })).arrayBuffer());
-          writeFileSync(file, wav);
-          made++;
+        try {
+          if (!existsSync(file)) {
+            const q = await (await call(url, `/audio_query?speaker=${id}&text=${encodeURIComponent(yomi)}`, { method: "POST" })).json();
+            // Nothing to say (「……」, 「→」): a fraction of a second of silence, too short to be a step of its own.
+            if (!q.accent_phrases?.length) throw new Error("読む音がない。yomi に読みを書くか、行を消す");
+            const wav = Buffer.from(await (await call(url, `/synthesis?speaker=${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) })).arrayBuffer());
+            wavSeconds(wav); // a WAV, before it is kept: a broken one would be taken as made from then on
+            writeFileSync(`${file}.part`, wav);
+            renameSync(`${file}.part`, file);
+            made++;
+          }
+          used.add(name);
+          out[scene].push({ text, yomi, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
+        } catch (e) {
+          throw new Error(`${scene} の ${i + 1} 行目「${text}」：${e.message}`);
         }
-        used.add(name);
-        out[scene].push({ text, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
       }
     }
     // Lines that were changed or dropped
-    for (const f of readdirSync(dir)) if (f.endsWith(".wav") && !used.has(f)) rmSync(join(dir, f));
+    for (const f of readdirSync(dir)) if (WAV.test(f) && !used.has(f)) rmSync(join(dir, f));
     writeFileSync(join(topic, "src", "voice.json"), `${JSON.stringify(out, null, 2)}\n`);
     const parts = join(topic, "src", "voice.tsx");
     if (!existsSync(parts)) copyFileSync(join(here, "voice", "voice.tsx"), parts);
@@ -164,9 +172,10 @@ function selfTest() {
   eq(wavSeconds(Buffer.concat([Buffer.from("RIFF"), Buffer.from(Uint32Array.of(body.length).buffer), body])), 1.5, "wavSeconds");
   throws(() => wavSeconds(Buffer.from("RIFF0000WAVEdata")), "not a WAV with data");
   eq(readLines({ A: ["あ", { text: "steps.mjs", yomi: "ステップス" }] }), [["A", [{ text: "あ", yomi: "あ" }, { text: "steps.mjs", yomi: "ステップス" }]]], "readLines");
-  for (const bad of [[], { A: [] }, { A: "あ" }, { A: [""] }, { A: [{ yomi: "あ" }] }, { A: [{ text: "あ", yomi: " " }] }, { A: [null] }])
+  for (const bad of [[], {}, { A: [] }, { A: "あ" }, { A: [""] }, { A: [{ yomi: "あ" }] }, { A: [{ text: "あ", yomi: " " }] }, { A: [null] }])
     throws(() => readLines(bad), `readLines ${JSON.stringify(bad)}`);
   eq(keyOf("0.26.2", 3, "あ") === keyOf("0.26.2", 3, "あ"), true, "keyOf same");
+  eq([WAV.test(`${keyOf("0.26.2", 3, "あ")}.wav`), WAV.test("pop.wav"), WAV.test("0123456789abcdef.wav.part")], [true, false, false], "WAV: only the names made here");
   eq(new Set([keyOf("0.26.2", 3, "あ"), keyOf("0.26.3", 3, "あ"), keyOf("0.26.2", 1, "あ"), keyOf("0.26.2", 3, "い")]).size, 4, "keyOf differs");
   console.log("voice self-test ok");
 }

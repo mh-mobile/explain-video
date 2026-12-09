@@ -22,7 +22,7 @@
 
 - **一歩ずつ送る。** `→` かクリックで次の一歩（字幕 1 行）、`←` で前、`r` でもう一度、`a` で自動再生、`<` `>` で速さ（0.5〜2 倍）。`→` では読むための静止の残りを飛ばし、次の行がすぐ動き出す（`a` では静止も流す）。
 - **その場で質問する。** `?` を押すと、今の一歩について質問できます。答えるのは `claude -p` です。止まっている画面、場面の TSX、題材の記録（`reader.md`、`checks.json`）を読んで答えます。問答は動画の横に残り、開き直しても出ます。ブラウザ版では「消す」で 1 つずつ消せます。ターミナル版では答えている間に esc で止められ、5 分たっても終わらない答えは止まります（止まった答えは残りません）。
-- **ずんだもんの声を付ける（任意）。** 頼むと、エージェントが [VOICEVOX](https://voicevox.hiroshiba.jp) のエンジンで字幕を 1 行ずつずんだもんに読ませます（`voice.mjs`）。一歩ごとに 1 行の声が流れます。ブラウザ版は最初のキーかクリックから音が出ます（ターミナル版は音が出ません）。エンジン（約 2 GB）は `~/.explain-video/voicevox/` に入れ、動画には規約が求めるクレジット「VOICEVOX:ずんだもん」が出ます。
+- **ずんだもんの声を付ける（任意）。** 頼むと、エージェントが [VOICEVOX](https://voicevox.hiroshiba.jp) のエンジンで字幕を 1 行ずつずんだもんに読ませます（`voice.mjs`）。一歩ごとに 1 行の声が流れます。ブラウザ版は最初のキーかクリックで音が出て、1 歩目から流し直します（`m` で消音）。ターミナル版は音が出ません。動画には、[規約](https://zunko.jp/con_ongen_kiyaku.html)が求めるクレジット「VOICEVOX:ずんだもん」が出ます。規約は、政治や宗教、人や団体を非難・批判・応援する目的にも使えないとしているので、そういう題材には声を付けません。
 - **ArtiTail に送る（任意）。** [ArtiTail](https://github.com/mh-mobile/artitail) は、自分の Tailscale のネットワークに立てる成果物のビューアーです。URL を設定してあれば、ターミナル版の `P` を 2 回か、ブラウザ版の「ArtiTail へ」で、動画、TSX、記録、問答を送ります。2 回目からは同じ成果物の新しい版になります。
 - **終えて、元の作業に返す。** ブラウザ版の「終える」で、元の作業に伝えることを書くと、ビューアーが止まり、エージェントがそこから続けます。ターミナル版は `q` で終わり、エージェントに一言伝えます。
 - **ターミナルでもブラウザーでも読める。** ターミナル版は kitty の画像（Ghostty・Rex・WezTerm・kitty）か timg で描きます。ブラウザ版は 127.0.0.1 の小さなサーバーで、[T3 Code](https://github.com/pingdotgg/t3code) ではエージェントがプレビュー欄に開きます。URL には起動ごとに変わる鍵（`?k=…`）が付き、その URL で開いたブラウザーだけがページと動画を見られます。
@@ -34,7 +34,7 @@
 ### 外に出るもの
 
 - `?` は `claude -p` を動かします。質問、止まっている画面、題材のフォルダーで読んだもの（場面の TSX、`reader.md`、`checks.json`、`repos/` に clone したコード）が、ふつうの Claude Code と同じく Anthropic に送られます。答える側は読むことしかできません（`--restricted`、Read・Grep・Glob、題材のフォルダーだけ）。
-- `P` は、mp4、TSX、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。答えが `repos/` のコードを引いていることもあるので、送る前に問答を見てください。
+- `P` は、mp4、TSX（声付きなら、字幕と読みの `lines.json` と `voice.json` も。`?` でも送ります）、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。答えが `repos/` のコードを引いていることもあるので、送る前に問答を見てください。
 
 ## 要るもの
 
@@ -43,6 +43,7 @@
 - Node.js 18.17 以上（22 で試しました）、ffmpeg 5 以上（`brew install node ffmpeg`）
 - kitty の画像に対応していない端末では [timg](https://github.com/hzeller/timg)
 - 会話の横に開くには tmux、Rex、Ghostty のどれか（Ghostty は初回に、macOS が操作の許可を求めます）。ほかの端末では、エージェントが打つ 1 行を示します。
+- 声を付けるには（任意）、VOICEVOX のアプリを開いておくか、そのエンジン。エンジンは Apple Silicon の Mac なら、エージェントが `~/.explain-video/voicevox/` に入れます（2 GB のダウンロード。展開の間は約 4 GB の空き。unzip と shasum）。
 - ArtiTail に送るには、その URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`。diagwalk と同じ。空の `ARTITAIL_URL` は URL なし）と curl
 
 質問には Claude の利用枠を使います。
@@ -56,7 +57,7 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-vide
 
 新しい Claude Code のセッションで、`/explain-video` に続けて題材を打ちます。初回は `~/.explain-video/` に Remotion を一度だけ入れます。
 
-消すときは、リンク、`~/explain-video`、`~/.explain-video/`（作った動画も入っています）、`~/.cache/steps/` を消します。
+消すときは、リンク、`~/explain-video`、`~/.explain-video/`（作った動画も入っています）、`~/.cache/steps/` を消します。声のエンジンを使ったなら、`~/Library/Application Support/voicevox-engine/` も消します。
 
 Codex でも使えるはずです（codex-cli 0.167 で、スキルを見つけて読めることは確かめました。最後まで通しては試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
