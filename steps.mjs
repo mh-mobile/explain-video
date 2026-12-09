@@ -358,11 +358,13 @@ async function demo() {
       return f;
     };
     if (!stillFrom(box(9), 2.6) || stillFrom(box(2.6), 2.6) || stillFrom(box(2.8), 2.6) || stillFrom(box(2.6, 2.75), 2.6)) throw new Error("stillFrom");
-    // A keyframe, then still; a real change and still (no keyframe); a keyframe 2 frames before the end (too near to tell:
-    // still, as within 4 frames, where the quality settling after a keyframe reads as a change); a keyframe, then
-    // moving; a keyframe, then still, in a video that starts at 0.5 s
-    const k = [box(9, 9, [2.6]), box(2.6, 2.6), box(9, 9, [2.9333]), box(2.8, 9, [2.6]), box(9, 9, [2.6], 0.5)];
-    if (!eq([stillTail(k[0], 2.6, 3), stillTail(k[1], 2.6, 3), stillTail(k[2], 2.9333, 3), stillTail(k[3], 2.6, 3), stillTail(k[4], 2.6, 3)], [true, false, true, false, true])) throw new Error("stillTail");
+    // A keyframe, then still; a real change and still (no keyframe); a keyframe 2 frames before the end; a keyframe,
+    // then moving; a keyframe, then still, in a video that starts at 0.5 s; a keyframe 3 frames before the end of a busy
+    // picture at crf 40 (the quality settling after it reads as a change: within 0.15 s of the end, still unlooked)
+    const busy = join(tmp, "busy.mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1", "-vf", "tpad=stop_mode=clone:stop_duration=2", "-crf", "40", "-force_key_frames", "2.9", "-pix_fmt", "yuv420p", busy]);
+    const k = [box(9, 9, [2.6]), box(2.6, 2.6), box(9, 9, [2.9333]), box(2.8, 9, [2.6]), box(9, 9, [2.6], 0.5), busy];
+    if (!eq([stillTail(k[0], 2.6, 3), stillTail(k[1], 2.6, 3), stillTail(k[2], 2.9333, 3), stillTail(k[3], 2.6, 3), stillTail(k[4], 2.6, 3), stillTail(k[5], 2.9, 3)], [true, false, true, false, true, true])) throw new Error("stillTail");
     // Sound: none; some, no voice.json; voiced with step 1 in a voiced scene, or in a silent one
     const heardV = join(tmp, "heard.mp4");
     execFileSync("ffmpeg", ["-v", "error", "-y", "-i", box(9), "-f", "lavfi", "-i", "sine=d=3", "-shortest", "-c:v", "copy", heardV]);
