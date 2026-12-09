@@ -29,7 +29,7 @@ done, it reads your questions and answers and tells the original work what you l
 - **Voice it with ずんだもん (optional).** Asked for it, the agent has the
   [VOICEVOX](https://voicevox.hiroshiba.jp) engine read each caption line in ずんだもん's voice (`voice.mjs`).
   Each step then plays one spoken line. The browser viewer turns the sound on at the first key or click
-  (it can't before), and the first `→` after that plays the first step again, heard (`m` or 🔇 mutes);
+  (it can't before), and if the first step has a voice, the first `→` after that plays it again, heard (`m` or 🔇 mutes);
   the terminal viewer stays silent. The video shows the
   credit `VOICEVOX:ずんだもん` that the [terms](https://zunko.jp/con_ongen_kiyaku.html) ask for; they also rule
   out politics, religion, and attacking or backing a person or group, so the agent leaves such topics silent.

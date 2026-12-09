@@ -114,7 +114,7 @@ async function main(topic) {
     await speak(topic, scenes, url);
   } catch (e) {
     // An engine this didn't start went away (the app was quit, or the voice.mjs that started it ended): start one
-    // and go on (the lines made so far are kept).
+    // and go on (the lines made so far are kept, if it is the same version).
     if (!adopted || (await answers(url)) !== false) throw e;
     console.log("VOICEVOX が止まったので、起動し直して続ける");
     const again = await engine();

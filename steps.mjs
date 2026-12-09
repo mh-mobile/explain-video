@@ -352,12 +352,17 @@ async function demo() {
   const tmp = mkdtempSync(join(tmpdir(), "steps-test-"));
   try {
     // From 2.6 s: still to the end; moving at once; still a moment, then moving; moving a moment, then still
-    const box = (from, to = 9) => {
-      const f = join(tmp, `tail-${from}-${to}.mp4`);
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=160x90:d=3:r=30", "-f", "lavfi", "-i", "color=white:s=20x20:d=3:r=30", "-filter_complex", `[0][1]overlay=x='if(lt(t,1),t*60,60+(min(max(t,${from}),${to})-${from})*100)':y=30`, "-pix_fmt", "yuv420p", f]);
+    const box = (from, to = 9, key = [], off = 0) => {
+      const f = join(tmp, `tail-${from}-${to}-${key}-${off}.mp4`);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=160x90:d=3:r=30", "-f", "lavfi", "-i", "color=white:s=20x20:d=3:r=30", "-filter_complex", `[0][1]overlay=x='if(lt(t,1),t*60,60+(min(max(t,${from}),${to})-${from})*100)':y=30`, "-pix_fmt", "yuv420p", ...(key.length ? ["-force_key_frames", key.join(",")] : []), "-output_ts_offset", String(off), f]);
       return f;
     };
     if (!stillFrom(box(9), 2.6) || stillFrom(box(2.6), 2.6) || stillFrom(box(2.8), 2.6) || stillFrom(box(2.6, 2.75), 2.6)) throw new Error("stillFrom");
+    // A keyframe, then still; a real change and still (no keyframe); a keyframe 2 frames before the end (too near to tell:
+    // still, as within 4 frames, where the quality settling after a keyframe reads as a change); a keyframe, then
+    // moving; a keyframe, then still, in a video that starts at 0.5 s
+    const k = [box(9, 9, [2.6]), box(2.6, 2.6), box(9, 9, [2.9333]), box(2.8, 9, [2.6]), box(9, 9, [2.6], 0.5)];
+    if (!eq([stillTail(k[0], 2.6, 3), stillTail(k[1], 2.6, 3), stillTail(k[2], 2.9333, 3), stillTail(k[3], 2.6, 3), stillTail(k[4], 2.6, 3)], [true, false, true, false, true])) throw new Error("stillTail");
     // Sound: none; some, no voice.json; voiced with step 1 in a voiced scene, or in a silent one
     const heardV = join(tmp, "heard.mp4");
     execFileSync("ffmpeg", ["-v", "error", "-y", "-i", box(9), "-f", "lavfi", "-i", "sine=d=3", "-shortest", "-c:v", "copy", heardV]);
@@ -624,11 +629,20 @@ const findStops = (video) => {
     put(file, JSON.stringify((c = { size, mtimeMs, filter: FREEZES, log: log.split("\n").filter((l) => l.includes("freeze_")).join("\n") })));
   }
   const last = Number(c.log.match(/freeze_end: ([\d.]+)\s*$/)?.[1]);
-  const tail = last && Number(probe(video, "format=duration")) - last < 0.6 && stillFrom(video, last);
-  return stops(c.log, 0.25, tail);
+  return stops(c.log, 0.25, Boolean(last) && stillTail(video, last, Number(probe(video, "format=duration"))));
 };
-// Whether the picture stands still from t s to the end. Seeking puts the time at 0 there, in ffmpeg's time as the
-// freezes are (a video that doesn't start at 0 has other times in ffprobe). A keyframe is no movement; a real one is.
+// The last freeze, ending at `last` s, only seems to end: a keyframe the encoder put there (a real change in the
+// tail, with no keyframe, stays a step), and the picture stands still from it to the end (too near the end to tell:
+// still).
+const stillTail = (video, last, duration) =>
+  duration - last < 0.6 && keyframeAt(video, last) && (duration - last < 0.15 || stillFrom(video, last));
+// t in ffmpeg's time (from 0), as the freezes are; ffprobe's is from the video's start time.
+const keyframeAt = (video, t) => {
+  const at = t + (Number(probe(video, "stream=start_time")) || 0);
+  return execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-read_intervals", `${Math.max(0, at - 0.5)}%${at + 0.5}`, "-show_entries", "frame=pts_time", "-of", "csv=p=0", video], { encoding: "utf8" })
+    .split("\n").some((l) => l.trim() && Math.abs(Number(l) - at) < 0.02);
+};
+// Whether the picture stands still from t s to the end (from 3 frames on: d=0.05). Seeking puts the time at 0 there.
 const stillFrom = (video, t) => {
   const log = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -ss "$2" -i "$1" -vf freezedetect=n=-80dB:d=0.05 -an -f null - 2>&1`, "sh", video, String(t)], { encoding: "utf8" });
   const s = log.match(/freeze_start: ([\d.]+)/);
