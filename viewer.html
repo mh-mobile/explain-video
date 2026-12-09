@@ -165,6 +165,8 @@ document.getElementById("slower").onclick = () => pace(-1);
 document.getElementById("faster").onclick = () => pace(1);
 pace(0);
 v.onclick = next;
+// Voiced videos: the first play is muted, as browsers allow only that without a key or click; any key or click turns the sound on.
+for (const t of ["keydown", "pointerdown"]) addEventListener(t, () => { v.muted = false; }, { capture: true });
 addEventListener("keydown", (e) => {
   if (e.isComposing || e.target.closest?.("textarea")) return; // typing a question
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }

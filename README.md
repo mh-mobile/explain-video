@@ -26,6 +26,11 @@ done, it reads your questions and answers and tells the original work what you l
   scene's TSX and the topic's records (`reader.md`, `checks.json`). Questions and answers are saved
   next to the video and come back when you open it again; `消す` in the browser deletes one. `esc` stops
   an answer in the terminal, and an answer still running after 5 minutes is stopped (neither is saved).
+- **Voice it with ずんだもん (optional).** Asked for it, the agent has the
+  [VOICEVOX](https://voicevox.hiroshiba.jp) engine read each caption line in ずんだもん's voice (`voice.mjs`).
+  Each step then plays one spoken line; the browser viewer turns the sound on at the first key or click
+  (the terminal viewer stays silent). The engine (about 2 GB) goes into `~/.explain-video/voicevox/`, and the
+  video shows the credit `VOICEVOX:ずんだもん` that the terms ask for.
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
   artifacts that you host yourself on your Tailscale network. With its URL set, `P` twice (terminal) or
   `ArtiTail へ` (browser) sends the video, its TSX, the records and your Q&A. Sending again adds a version.
@@ -87,6 +92,8 @@ Codex should work too (it finds and reads the skill with codex-cli 0.167; a whol
 - `render.mjs`: renders a composition and writes the scene boundaries and a copy of `src/` beside the mp4.
 - `steps.mjs`: the terminal viewer (`--term`), the browser version (`--serve`), and `--send` to ArtiTail.
   `node steps.mjs --self-test` runs its checks.
+- `voice.mjs`, `voice/voice.tsx`: the optional voice (lines to WAV with VOICEVOX, and the parts that play
+  them). `node voice.mjs --self-test` runs its checks.
 - `artitail.mjs`: sends files to ArtiTail (the same file as explain-html's).
 - `viewer.html`: the browser viewer. `beside`: opens the viewer next to the conversation.
 - `base/`, `template/`: the Remotion base (with its lockfile) and the starting files of each topic.

@@ -72,6 +72,31 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 - **読む速さに合わせる**。日本語は 1 秒に 6〜8 字を目安に、次の行を出す。場面は、最後の行を読み終えてから 1〜2 秒で切る。字幕を最初に全部出して、あとは止まったまま、にしない（動画のほとんどが止まった画面になる）。
 - TSX の冒頭コメントに、何を元にしたか（コード、コミット、試した日、試した環境）を書く。質問に答えるエージェントが根拠として読む。
 
+### 声を付ける（頼まれたときだけ）
+
+「ずんだもんで」「声付きで」と頼まれたときだけ、字幕を VOICEVOX のずんだもんに読ませる。頼まれなければ、ここは飛ばす（声なしの作り方は変わらない）。Apple Silicon の macOS で試した。
+
+- エンジン：`~/.explain-video/voicevox/engine/run` がなければ、入れてよいかを尋ねてから入れる（約 2 GB）。VOICEVOX のアプリが開いていれば（`127.0.0.1:50021`）、入れずにそれを使える。
+
+  ```sh
+  mkdir -p ~/.explain-video/voicevox && cd ~/.explain-video/voicevox
+  curl -fLO https://github.com/VOICEVOX/voicevox_engine/releases/download/0.26.2/voicevox_engine-macos-arm64-0.26.2.vvpp
+  shasum -a 256 voicevox_engine-macos-arm64-0.26.2.vvpp   # 7202ccc495ac908b7efc9c6fe324110550c1f5e34119e1b1cf7be9393218600b でなければ止める
+  unzip -q voicevox_engine-macos-arm64-0.26.2.vvpp -d engine && rm voicevox_engine-macos-arm64-0.26.2.vvpp
+  ```
+
+- 字幕は TSX に書かず、`src/lines.json` に場面ごとに書く。英字、記号、コードの名前は、読みを `yomi` に書く（画面には `text` が出る）。
+
+  ```json
+  { "Intro": ["ずんだもんが説明するのだ。", { "text": "steps.mjs が区切るのだ。", "yomi": "ステップスエムジェーエスが区切るのだ。" }] }
+  ```
+
+- `node <ev>/voice.mjs <フォルダー>` で、声（`public/voice/`）と `src/voice.json` を作る。初回は部品 `src/voice.tsx` も写す。エンジンは自分で起動し、終われば止める。`lines.json` を直したら流し直す（変わった行だけ作り直す）。
+- 場面では `<Spoken scene="Intro" />` が字幕と声を出す。SCENES の秒数は `voiced("Intro")`。図などを行に合わせるときは、`lineAt("Intro", i)`（場面の頭からの秒）に fps を掛ける。図の動きは、その行の声が終わるまでに終える（声のあとに動くと、そこで一歩が切れない）。
+- 「一歩 = 字幕 1 行」と「読む速さ」は、`Spoken` と `voiced` が満たす。話している間は行の横の波が動き、声のあと 0.9 秒止まる。
+- 右下の「VOICEVOX:ずんだもん」は消さない（VOICEVOX とずんだもんの規約が求めるクレジット）。ずんだもんの立ち絵は別の規約なので使わない。
+- 見せるのはブラウザ版（6）。最初のキーかクリックから音が出る（それまでは消音で流れる）。ターミナル版は音が出ないので、端末からでも `--serve` の URL を `open` で開く。
+
 ## 4. 確かめる
 
 題材のフォルダーで行う。
@@ -175,6 +200,7 @@ node <ev>/steps.mjs --send <mp4>
 - 答える claude には、動画のファイルから来るもの（場面の名前、見出し、TSX、前の問答、パス）を、プロンプトの最後の JSON にまとめて渡す。前の問答は、その一歩の最後の 3 つだけ、答えは 2000 字まで。答えは 5 分で止める（`STEPS_ANSWER_SECONDS` で変えられる。試験用）。
 - `steps.mjs <mp4> <出力フォルダー>` は、サーバーなしで開ける静的なページを書き出すだけ（質問はできない）。ページには、見せるもの（場面、fps、コンポジション、見出し）だけを入れ、パスは入れない。
 - `node <ev>/steps.mjs --self-test`（一歩の区切り、場面の求め方、コンポーネントの切り出し、コンポジションのファイルの求め方、mp4 の名前、ページへの埋め込み、送るソースの一覧、ArtiTail の URL と答えの確かめ方、動画へのリンク、鍵と cookie、リンクの拒否、名前のない動画、リンクをたどらない書き込み、消す、プロンプトの JSON と前の問答の上限、書き出すページにパスがないこと）。
+- `voice.mjs` と `voice/voice.tsx`：声（3 の「声を付ける」）。`node <ev>/voice.mjs --self-test`（WAV の長さ、`lines.json` の読み方、声のキャッシュの鍵）。一歩が行ごとに切れるかは、描画した mp4 の区切り（`stops`）が、各行の声の [始まり, 終わり] を含むかで確かめる。字幕の色だけを変えると、`.` や `、` の所で画面の変化が小さすぎ、止まったと見なされて一歩が途中で切れた。
 - `artitail.mjs`：ArtiTail に送る処理。explain-html にも同じファイルがある。直すときは両方を同じにする（入れ方が clone なので、共有のパッケージにはしない）。
 - render.mjs は、題材のフォルダーへ移ってから描画する。Remotion は、作業フォルダーから上にたどって最初の package.json の横（土台の `node_modules/.remotion`）にブラウザーを置くので、ほかの場所で動かすと、そこにもう一度ダウンロードする。まとめのキャッシュは入口のファイルごとに約 250 MB できるので、作らない。
 - キー操作は tmux で確かめられる（`tmux send-keys` と `~/.cache/steps/…/state.json`）。画質は Ghostty で見る。届いたキーは `STEPS_KEYLOG=<file>` で記録できる。Ghostty の AppleScript の `input text` は ESC を空白に変えるので、矢印キーの試験には使えない。
