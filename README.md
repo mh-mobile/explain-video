@@ -24,7 +24,7 @@ done, it reads your questions and answers and tells the original work what you l
   of the reading pause, so the next line starts moving at once; `a` keeps the pauses.
 - **Ask where you are.** `?` asks about the current step. `claude -p` answers, reading the frame, the
   scene's TSX and the topic's records (`reader.md`, `checks.json`). Questions and answers are saved
-  next to the video and come back when you open it again; `消す` in the browser deletes one. `esc` stops
+  next to the video and come back when you open it again; `消す` in the browser deletes one (press it twice). `esc` stops
   an answer in the terminal, and an answer still running after 5 minutes is stopped (neither is saved).
 - **Voice it with ずんだもん (optional).** Asked for it, the agent has the
   [VOICEVOX](https://voicevox.hiroshiba.jp) engine read the captions line by line as a dialogue between ずんだもん and 四国めたん (`voice.mjs`; or ずんだもん alone).
@@ -35,7 +35,7 @@ done, it reads your questions and answers and tells the original work what you l
   out politics, religion, and attacking or backing a person or group, so the agent leaves such topics silent.
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
   artifacts that you host yourself on your Tailscale network. With its URL set, `P` twice (terminal) or
-  `ArtiTail へ` (browser) sends the video, its TSX, the records and your Q&A. Sending again adds a version.
+  `ArtiTail へ` (browser, pressed twice) sends the video, its TSX, the records and your Q&A. Sending again adds a version.
 - **Finish and hand back.** In the browser, `終える` lets you write what to tell the original work and
   stops the viewer; the agent picks it up from there. In the terminal, `q` quits and you tell the agent.
 - **Read it in the terminal or the browser.** The terminal viewer draws with kitty graphics

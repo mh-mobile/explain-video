@@ -338,6 +338,15 @@ async function demo() {
   // The still tail cut by a keyframe 0.3 s before the end (a voiced trial: 5 lines, 6 steps), and one that isn't
   const keyTail = "freeze_start: 1\nfreeze_end: 2\nfreeze_start: 23.67\nfreeze_end: 25\n";
   if (JSON.stringify(stops(keyTail, 0.25, true)) !== "[[1,1.9]]" || JSON.stringify(stops(keyTail, 0.25, false)) !== "[[1,1.9],[23.67,24.9]]") throw new Error("stops: a keyframe in the tail");
+  if (JSON.stringify(unlikeIn(["A", "A", "B", "C"], { A: [{}, {}], B: [{}, {}], C: "x" })) !== JSON.stringify(["B：字幕 2 行、一歩 1"]) || unlikeIn(["A"], null).length) throw new Error("unlikeIn");
+  // Halves that meet at a keyframe (100 s, the pause of a voiced line), or start while its quality settles (120 s);
+  // that meet at no keyframe; a short pause and a short still tail; and the keyframes asked for only when two meet
+  let keysAsked = 0;
+  const j = (l) => joined(l, () => (keysAsked++, [100, 120]), 130);
+  if (JSON.stringify([j("freeze_start: 99.57\nfreeze_end: 100\nfreeze_start: 100\nfreeze_end: 100.47"), j("freeze_start: 119.6\nfreeze_end: 120\nfreeze_start: 120.1\nfreeze_end: 120.5"), j("freeze_start: 109.57\nfreeze_end: 110\nfreeze_start: 110\nfreeze_end: 110.47")],
+    ) !== JSON.stringify(["freeze_start: 99.57\nfreeze_end: 100.47", "freeze_start: 119.6\nfreeze_end: 120.5", ""])) throw new Error("joined");
+  keysAsked = 0;
+  if (j("freeze_start: 1\nfreeze_end: 1.5\nfreeze_start: 2\nfreeze_end: 3\nfreeze_start: 129.6") !== "freeze_start: 2\nfreeze_end: 3" || j("freeze_start: 129") !== "freeze_start: 129" || keysAsked) throw new Error("joined: short ones");
   if (stem("/v/A.MP4") !== "/v/A" || stem("/v/a.mov") !== null || stem("/v/a.mp4.mov") !== null || stem(undefined) !== null) throw new Error("stem");
   // Scene names are text, not patterns; the literal in either quotes, over lines, with a comma after; the component in another file.
   const more = [["S.tsx", "const Cpp = () => null;\nconst SCENES = [\n  [\n    'Two',\n    length(L2),\n    TwoScene,\n  ],\n  [\"C++\", 3, Cpp],\n];\n"], ["parts/Two.tsx", "export const TwoScene = () => (\n  <Scene title=\"二\" />\n);\n"]];
@@ -365,6 +374,14 @@ async function demo() {
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1", "-vf", "tpad=stop_mode=clone:stop_duration=2", "-crf", "40", "-force_key_frames", "2.9", "-pix_fmt", "yuv420p", busy]);
     const k = [box(9, 9, [2.6]), box(2.6, 2.6), box(9, 9, [2.9333]), box(2.8, 9, [2.6]), box(9, 9, [2.6], 0.5), busy];
     if (!eq([stillTail(k[0], 2.6, 3), stillTail(k[1], 2.6, 3), stillTail(k[2], 2.9333, 3), stillTail(k[3], 2.6, 3), stillTail(k[4], 2.6, 3), stillTail(k[5], 2.9, 3)], [true, false, true, false, true, true])) throw new Error("stillTail");
+    // Three moves, each with a 0.93 s pause after it (the last to the end); with a keyframe in the second pause, the same
+    const paused = (keys) => {
+      const f = join(tmp, `paused-${keys}.mp4`);
+      const g = ["", ",hflip", ",vflip"].map((x, i) => `testsrc2=s=320x180:r=30:d=1.6${x},tpad=stop_mode=clone:stop_duration=0.9[s${i}]`).join(";");
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `${g};[s0][s1][s2]concat=n=3`, "-crf", "18", "-pix_fmt", "yuv420p", "-force_key_frames", keys, "-x264-params", "keyint=9999:scenecut=0", f]);
+      return stopsIn(f, freezeLog(f)).map(([t]) => t);
+    };
+    if (!eq([paused("0"), paused("0,4.45")], [[1.566667, 4.066667], [1.566667, 4.066667]])) throw new Error(`stops of a pause split by a keyframe: ${JSON.stringify(paused("0,4.45"))}`);
     // Sound: none; some, no voice.json; voiced with step 1 in a voiced scene, or in a silent one
     const heardV = join(tmp, "heard.mp4");
     execFileSync("ffmpeg", ["-v", "error", "-y", "-i", box(9), "-f", "lavfi", "-i", "sine=d=3", "-shortest", "-c:v", "copy", heardV]);
@@ -616,8 +633,28 @@ const cacheDir = (video) => {
   chmodSync(dir, 0o700); // made before this, it may be anyone's to read
   return dir;
 };
-// -80dB: at -50dB a 30-px caption appearing on a 1080p frame is "still" and two steps merge.
-const FREEZES = "freezedetect=n=-80dB:d=0.6";
+// -80dB: at -50dB a 30-px caption appearing on a 1080p frame is "still" and two steps merge. d=0.1, not the 0.6 a
+// pause needs: the halves of a pause split by a keyframe are joined (joined) before the short ones are dropped.
+const FREEZES = "freezedetect=n=-80dB:d=0.1";
+const freezeLog = (video) =>
+  execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "$1" -vf ${FREEZES} -an -f null - 2>&1`, "sh", video], { encoding: "utf8" }) // the log is on stderr
+    .split("\n").filter((l) => l.includes("freeze_")).join("\n");
+// Two freezes that meet at a keyframe are one pause: the keyframe changes the picture a little (the 0.9 s pause after a
+// voiced line, split at 100.00 s into 0.43 s and 0.47 s, was no step, and two lines played as one). The second may
+// start a little after it, while the quality settles. Then the pauses of 0.6 s or more, as a log for stops.
+// keys(): the keyframes' times, asked for only when two freezes meet.
+export function joined(log, keys, duration) {
+  const f = [];
+  for (const m of log.matchAll(/freeze_(start|end): ([\d.]+)/g)) m[1] === "start" ? f.push([Number(m[2]), null]) : f.length && (f.at(-1)[1] = Number(m[2]));
+  const out = [];
+  let k = null;
+  for (const [a, b] of f) {
+    const p = out.at(-1);
+    if (p?.[1] != null && a - p[1] >= 0 && a - p[1] < 0.15 && (k ??= keys()).some((t) => Math.abs(t - p[1]) < 0.02)) p[1] = b;
+    else out.push([a, b]);
+  }
+  return out.filter(([a, b]) => (b ?? duration) - a >= 0.6).map(([a, b]) => `freeze_start: ${a}${b === null ? "" : `\nfreeze_end: ${b}`}`).join("\n");
+}
 // The freezes take ffmpeg seconds to find, so its log is kept for as long as the video's size and time, and the
 // filter that found them, are the same.
 const findStops = (video) => {
@@ -626,12 +663,15 @@ const findStops = (video) => {
   let c = null;
   try { c = JSON.parse(readFileSync(file, "utf8")); } catch {}
   if (c?.size !== size || c?.mtimeMs !== mtimeMs || c?.filter !== FREEZES || typeof c?.log !== "string") {
-    // ffmpeg writes the freezedetect log to stderr.
-    const log = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "$1" -vf ${FREEZES} -an -f null - 2>&1`, "sh", video], { encoding: "utf8" });
-    put(file, JSON.stringify((c = { size, mtimeMs, filter: FREEZES, log: log.split("\n").filter((l) => l.includes("freeze_")).join("\n") })));
+    put(file, JSON.stringify((c = { size, mtimeMs, filter: FREEZES, log: freezeLog(video) })));
   }
-  const last = Number(c.log.match(/freeze_end: ([\d.]+)\s*$/)?.[1]);
-  return stops(c.log, 0.25, Boolean(last) && stillTail(video, last, Number(probe(video, "format=duration"))));
+  return stopsIn(video, c.log);
+};
+const stopsIn = (video, freezes) => {
+  const duration = Number(probe(video, "format=duration"));
+  const log = joined(freezes, () => keyframes(video), duration);
+  const last = Number(log.match(/freeze_end: ([\d.]+)\s*$/)?.[1]);
+  return stops(log, 0.25, Boolean(last) && stillTail(video, last, duration));
 };
 // The last freeze, ending at `last` s, only seems to end: a keyframe the encoder put there (a real change in the
 // tail, with no keyframe, stays a step), and the picture stands still from it to the end (too near the end to tell:
@@ -643,6 +683,12 @@ const keyframeAt = (video, t) => {
   const at = t + (Number(probe(video, "stream=start_time")) || 0);
   return execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-read_intervals", `${Math.max(0, at - 0.5)}%${at + 0.5}`, "-show_entries", "frame=pts_time", "-of", "csv=p=0", video], { encoding: "utf8" })
     .split("\n").some((l) => l.trim() && Math.abs(Number(l) - at) < 0.02);
+};
+// All of them, in ffmpeg's time.
+const keyframes = (video) => {
+  const off = Number(probe(video, "stream=start_time")) || 0;
+  return execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time", "-of", "csv=p=0", video], { encoding: "utf8" })
+    .split("\n").filter((l) => l.trim()).map((l) => Number(l) - off);
 };
 // Whether the picture stands still from t s to the end (from 3 frames on: d=0.05). Seeking puts the time at 0 there.
 const stillFrom = (video, t) => {
@@ -700,6 +746,19 @@ export const spokenOf = (sources, scene) => {
 export const lineOf = (v, n, scene, count) => {
   const scenes = Array.from({ length: v.p.length + 1 }, (_, i) => sceneAt(v.side, range(v.p, v.duration, i + 1)[1]));
   return scenes.filter((c) => c === scene).length === count ? scenes.slice(0, n).filter((c) => c === scene).length : null;
+};
+
+// Voiced scenes whose steps aren't their lines, as "Intro：字幕 5 行、一歩 4" (a step then plays two lines, or a line
+// is cut in two). scenes: each step's scene; said: voice.json.
+export const unlikeIn = (scenes, said) =>
+  Object.entries(said ?? {}).filter(([, l]) => Array.isArray(l)).map(([c, l]) => [c, l.length, scenes.filter((x) => x === c).length])
+    .filter(([, a, b]) => a !== b).map(([c, a, b]) => `${c}：字幕 ${a} 行、一歩 ${b}`);
+// For render.mjs, once it has made the video.
+export const unlike = (video) => {
+  const v = stepsOf(video);
+  let said = null;
+  try { said = JSON.parse(v.sources.find(([f]) => f === "voice.json")?.[1] ?? "null"); } catch {}
+  return unlikeIn(Array.from({ length: v.total }, (_, i) => sceneAt(v.side, v.endOf(i + 1))), said);
 };
 
 export function question(v, n, q, png) {

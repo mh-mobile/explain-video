@@ -13,6 +13,10 @@
   button { background: #333; color: #eee; border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
   #pos { font-variant-numeric: tabular-nums; }
   .hint { margin-left: auto; opacity: .6; }
+  /* Over the video, clicks going through to it: that the sound is off, or that the server or the video can't be reached */
+  #note { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; padding: 8px 14px; border: 1px solid #555; border-radius: 8px; background: #000c; pointer-events: none; }
+  #note:empty { display: none; }
+  #note.warn { background: #7f1d1dee; border-color: #ef4444; }
   /* Served by steps.mjs --serve: ? 質問, ArtiTail and 終える, and their panel beside the video (under it on a phone).
      Only then: as files, the page is as it was. */
   #served, .panel { display: none; }
@@ -45,6 +49,7 @@
 </head>
 <body>
 <video id="v" src="__VIDEO__" preload="auto" muted playsinline></video>
+<div id="note" role="status"></div>
 <nav>
   <button id="prev" aria-label="前へ">←</button>
   <button id="next" aria-label="次へ">→</button>
@@ -86,6 +91,14 @@ const TOKEN = __TOKEN__;
 const SOUND = __SOUND__;
 const sceneAt = (t) => SIDE?.scenes?.findLast((c) => c.from <= Math.round(t * SIDE.fps))?.name ?? null;
 const v = document.getElementById("v");
+// A trouble stays until another is said: the page itself can't recover from it.
+const noteEl = document.getElementById("note");
+const note = (text, warn = false) => {
+  if (noteEl.classList.contains("warn") && !warn) return;
+  noteEl.textContent = text;
+  noteEl.classList.toggle("warn", warn);
+};
+v.addEventListener("error", () => note("動画を読み込めません。サーバーが止まっていないか確かめてください（エージェントに開き直してもらう）", true));
 const total = STOPS.length + 1;
 // STOPS: [stop, go] for each pause. A step played by hand starts where the pause before it ends.
 const startOf = (n) => (n <= 1 ? 0 : STOPS[n - 2][1]);
@@ -193,6 +206,9 @@ if (SOUND?.audio) {
   sound.hidden = false;
   showSound();
   v.addEventListener("volumechange", showSound);
+  // Easily missed down by the buttons: said over the video until the sound is on
+  note("🔇 音は消えています。クリックか → で音が出ます");
+  v.addEventListener("volumechange", () => v.muted || note(""));
   document.querySelector(".hint").textContent += "　M 音";
 }
 addEventListener("keydown", (e) => {
@@ -255,7 +271,8 @@ if (TOKEN) {
   onStep = () => {
     $("what").textContent = `${at(step, state.scene)}について`;
     clearTimeout(timer);
-    timer = setTimeout(() => step !== told && post("here", { step: (told = step) }).catch(() => {}), 300);
+    // Its answer is how a stopped server is seen: the video may still play from what it has, then stand still.
+    timer = setTimeout(() => step !== told && post("here", { step: (told = step) }).then((r) => r.ok || note(failed(r).message, true), () => note("サーバーに届きません。止まっていないか確かめてください（エージェントに開き直してもらう）", true)), 300);
   };
 
   // A question and its answer as one box, the newest on top. Text only, never HTML: the answer is another program's.

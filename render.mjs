@@ -57,3 +57,6 @@ writeFileSync(
   JSON.stringify({ composition: id, project: resolve(project), fps, durationInFrames, renderedAt: new Date().toISOString(), src: resolve(`${base}.src`), scenes: props.scenes ?? null }, null, 2),
 );
 console.log(`\n${out}\n${base}.steps.json${props.scenes ? "" : "  (no props.scenes: steps will be guessed from the picture)"}`);
+// A voiced scene should step a line at a time: said here, or two lines play as one step and no one sees it.
+const off = (await import("./steps.mjs")).unlike(out);
+if (off.length) console.log(`\n一歩が字幕の行と合わない（SKILL.md の「声を付ける」）：\n${off.join("\n")}`);
