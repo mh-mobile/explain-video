@@ -1173,7 +1173,7 @@ function term(video) {
       if (quiet) hush();
       return void process.stdout.write(`\x1b7${under()}\x1b8`);
     }
-    if (k === "q") sending ? say("ArtiTail に送っている途中です。送り終えてから q") : quit();
+    if (k === "q") sending ? say("ArtiTail に送っている途中です。送り終えてから q（すぐ止めるなら ^C）") : quit();
     // The question is about where this step stops: show that frame, and the prompt under it.
     else if (k === "?") { mode = "input"; typed = ""; draw(step, false); }
     else if (k === "\x1b") draw(step, false);
