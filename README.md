@@ -27,11 +27,11 @@ done, it reads your questions and answers and tells the original work what you l
   next to the video and come back when you open it again; `消す` in the browser deletes one. `esc` stops
   an answer in the terminal, and an answer still running after 5 minutes is stopped (neither is saved).
 - **Voice it with ずんだもん (optional).** Asked for it, the agent has the
-  [VOICEVOX](https://voicevox.hiroshiba.jp) engine read each caption line in ずんだもん's voice (`voice.mjs`).
+  [VOICEVOX](https://voicevox.hiroshiba.jp) engine read the captions line by line as a dialogue between ずんだもん and 四国めたん (`voice.mjs`; or ずんだもん alone).
   Each step then plays one spoken line. The browser viewer turns the sound on at the first key or click
   (it can't before), and if the first step has a voice, the first `→` after that plays it again, heard (`m` or 🔇 mutes);
   the terminal viewer stays silent. The video shows the
-  credit `VOICEVOX:ずんだもん` that the [terms](https://zunko.jp/con_ongen_kiyaku.html) ask for; they also rule
+  credit (`VOICEVOX:四国めたん、VOICEVOX:ずんだもん`) that the [terms](https://zunko.jp/con_ongen_kiyaku.html) ask for; they also rule
   out politics, religion, and attacking or backing a person or group, so the agent leaves such topics silent.
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
   artifacts that you host yourself on your Tailscale network. With its URL set, `P` twice (terminal) or
@@ -96,6 +96,8 @@ Codex should work too (it finds and reads the skill with codex-cli 0.167; a whol
 ## Adding the zundamon voice (optional)
 
 The voice is added only when you ask for it; otherwise videos stay silent as before.
+It is a dialogue: 四国めたん explains and ずんだもん asks back, each line led by the speaker's name in their color.
+For one voice, ask for "ずんだもん only".
 
 ### Setup
 
@@ -145,10 +147,13 @@ Open a voiced video in the browser version (the terminal viewer has no sound).
 ### Fixing a reading
 
 The captions and their readings are in the topic folder's `src/lines.json`. For Latin letters and code names,
-write the reading in `yomi` (`text` is what the screen shows).
+write the reading in `yomi` (`text` is what the screen shows). `who` is the speaker (ずんだもん when left out).
 
 ```json
-{ "Intro": ["ずんだもんが説明するのだ。", { "text": "steps.mjs が区切るのだ。", "yomi": "ステップスエムジェーエスが区切るのだ。" }] }
+{ "Intro": [
+  { "text": "steps.mjs は、画面が止まった所で区切るの。", "yomi": "ステップスエムジェーエスは、画面が止まった所で区切るの。", "who": "四国めたん" },
+  "どうして止まった所なのだ？"
+] }
 ```
 
 Ask the agent to fix a reading and it remakes the voice and renders again. If you edit the file yourself, run

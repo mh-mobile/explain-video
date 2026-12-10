@@ -10,14 +10,23 @@ import { clamp, DIM, GREEN } from "./parts";
 import written from "./lines.json";
 import timings from "./voice.json";
 
-type Line = { readonly text: string; readonly yomi?: string; readonly wav: string; readonly sec: number };
+type Written = { readonly text: string; readonly yomi?: string; readonly who?: string };
+type Line = Written & { readonly wav: string; readonly sec: number };
 const all: Readonly<Record<string, readonly Line[]>> = timings;
 
+// Who speaks (voice.mjs's VOICES): the name beside a line in a dialogue, and its color.
+const FIRST = "ずんだもん";
+const VOICES: Readonly<Record<string, { readonly name: string; readonly color: string }>> = {
+  ずんだもん: { name: "ずんだもん", color: GREEN },
+  四国めたん: { name: "めたん", color: "#f472b6" },
+};
+const who = (l: Written) => l.who ?? FIRST;
+const speakers = [...new Set(Object.values(all).flatMap((l) => l.map(who)))];
+
 // voice.json is made from lines.json: one edited since would show and say the old lines, and answers would be about them.
-const said = (l: Readonly<Record<string, readonly (string | { readonly text: string; readonly yomi?: string })[]>>) =>
-  JSON.stringify(Object.entries(l).map(([scene, lines]) => [scene, lines.map((x) => (typeof x === "string" ? [x, x] : [x.text, x.yomi ?? x.text]))]));
-if (said(written) !== said(all as Readonly<Record<string, readonly { readonly text: string; readonly yomi?: string }[]>>))
-  throw new Error("lines.json が voice.json と違う：node <ev>/voice.mjs <フォルダー> を流し直す");
+const said = (l: Readonly<Record<string, readonly (string | Written)[]>>) =>
+  JSON.stringify(Object.entries(l).map(([scene, lines]) => [scene, lines.map((x) => (typeof x === "string" ? [x, x, FIRST] : [x.text, x.yomi ?? x.text, who(x)]))]));
+if (said(written) !== said(all)) throw new Error("lines.json が voice.json と違う：node <ev>/voice.mjs <フォルダー> を流し直す");
 
 export const LEAD = 0.7; // the first line starts after the 0.5 s fade into the scene
 export const GAP = 0.9; // the picture stands still this long after each line (the viewer needs 0.6 s)
@@ -42,7 +51,9 @@ export const voiced = (scene: string) => {
 // One line: shown dim when the voice starts, lit at an even pace over the voice's length (not to the sound: a reading
 // may be longer than the text). The bars beside it move while it is spoken: lighting small characters (. 、 spaces)
 // changes too few pixels, and the viewer would cut a step there.
-const Said: React.FC<{ readonly at: number; readonly frames: number; readonly text: string; readonly size: number }> = ({ at, frames, text, size }) => {
+// In a dialogue, the speaker's name comes first, in their color.
+const Said: React.FC<{ readonly at: number; readonly frames: number; readonly text: string; readonly who: string; readonly size: number }> = ({ at, frames, text, who, size }) => {
+  const { name, color } = VOICES[who] ?? VOICES[FIRST];
   const frame = useCurrentFrame();
   const chars = [...text];
   const lit = (Math.max(0, frame - at) / frames) * chars.length;
@@ -59,11 +70,12 @@ const Said: React.FC<{ readonly at: number; readonly frames: number; readonly te
                 width: 12,
                 height: on ? 8 + 36 * Math.abs(Math.sin(frame * 0.45 + i * 1.3)) : 8,
                 borderRadius: 6,
-                background: on ? GREEN : "rgba(255,255,255,0.3)",
+                background: on ? color : "rgba(255,255,255,0.3)",
               }}
             />
           ))}
         </div>
+        {speakers.length > 1 ? <div style={{ color, fontWeight: 700, flexShrink: 0, width: size * 5 }}>{name}</div> : null}
         <div>
           {chars.map((c, k) => (
             <span key={k} style={{ color: `rgba(255,255,255,${0.35 + 0.65 * Math.min(1, Math.max(0, lit - k))})` }}>
@@ -91,13 +103,13 @@ export const Spoken: React.FC<{ readonly scene: string; readonly size?: number; 
           <Audio src={staticFile(l.wav)} />
         </Sequence>
       ))}
-      {lines.map((l, i) => (i < now - keep || i >= now ? null : <Said key={i} at={l.at} frames={l.frames} text={l.text} size={size} />))}
+      {lines.map((l, i) => (i < now - keep || i >= now ? null : <Said key={i} at={l.at} frames={l.frames} text={l.text} who={who(l)} size={size} />))}
       <Credit />
     </>
   );
 };
 
-// The terms ask for this credit wherever the voice is used.
+// The terms ask for this credit wherever the voice is used, for each who speaks.
 export const Credit: React.FC = () => (
-  <div style={{ position: "absolute", right: 110, bottom: 40, fontSize: 22, color: DIM }}>VOICEVOX:ずんだもん</div>
+  <div style={{ position: "absolute", right: 110, bottom: 40, fontSize: 22, color: DIM }}>{speakers.map((n) => `VOICEVOX:${n}`).join("、")}</div>
 );

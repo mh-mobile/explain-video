@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Optional: speaks a topic's lines with VOICEVOX (ずんだもん), for voice.tsx.
-//   in:  <topic>/src/lines.json  {"Scene": ["画面の字", {"text": "画面の字", "yomi": "読み"}, …]}
+// Optional: speaks a topic's lines with VOICEVOX (ずんだもん, and 四国めたん for a dialogue), for voice.tsx.
+//   in:  <topic>/src/lines.json  {"Scene": ["画面の字", {"text": "画面の字", "yomi": "読み", "who": "四国めたん"}, …]}
 //   out: <topic>/public/voice/<key>.wav   one per line (kept while its reading, the speaker and the engine's version stay)
-//        <topic>/src/voice.json           {"Scene": [{"text", "yomi", "wav", "sec"}]}  (made here: don't edit)
+//        <topic>/src/voice.json           {"Scene": [{"text", "yomi", "who", "wav", "sec"}]}  (made here: don't edit)
 //        <topic>/src/voice.tsx            the parts that play them (copied once; the topic's copy may be changed)
 // The engine: VOICEVOX_URL if set; else 127.0.0.1:50021 if one answers there (the VOICEVOX app); else
 // ~/.explain-video/voicevox/engine/run, started here and stopped when this ends, however it ends.
@@ -14,8 +14,10 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SPEAKER = "ずんだもん"; // voice.tsx shows the credit the terms ask for: "VOICEVOX:ずんだもん"
-const STYLE = "ノーマル";
+// Who may speak, and in which style: both under the same terms (zunko.jp). voice.tsx shows the credit they ask for,
+// "VOICEVOX:<name>", for each who speaks. A line without "who" is ずんだもん's.
+export const VOICES = { ずんだもん: "ノーマル", 四国めたん: "ノーマル" };
+const FIRST = "ずんだもん";
 const here = dirname(fileURLToPath(import.meta.url));
 const RUN = join(homedir(), ".explain-video", "voicevox", "engine", "run");
 export const WAV = /^[0-9a-f]{16}\.wav(\.part)?$/; // the names made here (and one left half-written): other sounds in public/voice/ stay
@@ -46,10 +48,11 @@ export const readLines = (json) => {
     return [
       scene,
       lines.map((l) => {
-        const { text, yomi = text } = typeof l === "string" ? { text: l } : (l ?? {});
+        const { text, yomi = text, who = FIRST } = typeof l === "string" ? { text: l } : (l ?? {});
         if (typeof text !== "string" || !text.trim() || typeof yomi !== "string" || !yomi.trim())
-          throw new Error(`${scene}：字幕は文字列か {"text", "yomi"}：${JSON.stringify(l)}`);
-        return { text, yomi };
+          throw new Error(`${scene}：字幕は文字列か {"text", "yomi", "who"}：${JSON.stringify(l)}`);
+        if (!Object.hasOwn(VOICES, who)) throw new Error(`${scene}：who は ${Object.keys(VOICES).join(" か ")}：${JSON.stringify(l)}`);
+        return { text, yomi, who };
       }),
     ];
   });
@@ -131,8 +134,11 @@ async function main(topic) {
 async function speak(topic, scenes, url) {
   const version = await (await call(url, "/version")).json();
   const speakers = await (await call(url, "/speakers")).json();
-  const id = speakers.find((s) => s.name === SPEAKER)?.styles.find((s) => s.name === STYLE)?.id;
-  if (id === undefined) throw new Error(`VOICEVOX に ${SPEAKER}（${STYLE}）がいない`);
+  const ids = {};
+  for (const who of new Set(scenes.flatMap(([, lines]) => lines.map((l) => l.who)))) {
+    ids[who] = speakers.find((s) => s.name === who)?.styles.find((s) => s.name === VOICES[who])?.id;
+    if (ids[who] === undefined) throw new Error(`VOICEVOX に ${who}（${VOICES[who]}）がいない`);
+  }
   const dir = join(topic, "public", "voice");
   mkdirSync(dir, { recursive: true });
   const out = {};
@@ -140,7 +146,8 @@ async function speak(topic, scenes, url) {
   let made = 0;
   for (const [scene, lines] of scenes) {
     out[scene] = [];
-    for (const [i, { text, yomi }] of lines.entries()) {
+    for (const [i, { text, yomi, who }] of lines.entries()) {
+      const id = ids[who];
       const name = `${keyOf(version, id, yomi)}.wav`;
       const file = join(dir, name);
       try {
@@ -155,7 +162,7 @@ async function speak(topic, scenes, url) {
           made++;
         }
         used.add(name);
-        out[scene].push({ text, yomi, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
+        out[scene].push({ text, yomi, who, wav: `voice/${name}`, sec: wavSeconds(readFileSync(file)) });
       } catch (e) {
         throw new Error(`${scene} の ${i + 1} 行目「${text}」：${e.message}`);
       }
@@ -193,8 +200,8 @@ function selfTest() {
   const body = Buffer.concat([Buffer.from("WAVE"), chunk("fmt ", fmt), chunk("LIST", Buffer.alloc(5)), chunk("data", Buffer.alloc(72000))]);
   eq(wavSeconds(Buffer.concat([Buffer.from("RIFF"), Buffer.from(Uint32Array.of(body.length).buffer), body])), 1.5, "wavSeconds");
   throws(() => wavSeconds(Buffer.from("RIFF0000WAVEdata")), "not a WAV with data");
-  eq(readLines({ A: ["あ", { text: "steps.mjs", yomi: "ステップス" }] }), [["A", [{ text: "あ", yomi: "あ" }, { text: "steps.mjs", yomi: "ステップス" }]]], "readLines");
-  for (const bad of [[], {}, { A: [] }, { A: "あ" }, { A: [""] }, { A: [{ yomi: "あ" }] }, { A: [{ text: "あ", yomi: " " }] }, { A: [null] }])
+  eq(readLines({ A: ["あ", { text: "steps.mjs", yomi: "ステップス" }, { text: "い", who: "四国めたん" }] }), [["A", [{ text: "あ", yomi: "あ", who: "ずんだもん" }, { text: "steps.mjs", yomi: "ステップス", who: "ずんだもん" }, { text: "い", yomi: "い", who: "四国めたん" }]]], "readLines");
+  for (const bad of [[], {}, { A: [] }, { A: "あ" }, { A: [""] }, { A: [{ yomi: "あ" }] }, { A: [{ text: "あ", yomi: " " }] }, { A: [null] }, { A: [{ text: "あ", who: "春日部つむぎ" }] }, { A: [{ text: "あ", who: "toString" }] }])
     throws(() => readLines(bad), `readLines ${JSON.stringify(bad)}`);
   eq(keyOf("0.26.2", 3, "あ") === keyOf("0.26.2", 3, "あ"), true, "keyOf same");
   eq([WAV.test(`${keyOf("0.26.2", 3, "あ")}.wav`), WAV.test("0123456789abcdef.wav.part"), WAV.test("pop.wav"), WAV.test("0123456789abcdef.wav.bak")], [true, true, false, false], "WAV: only the names made here");
