@@ -213,7 +213,7 @@ if (SOUND?.audio) {
   document.querySelector(".hint").textContent += "　M 音";
 }
 addEventListener("keydown", (e) => {
-  if (e.isComposing || e.target.closest?.("textarea")) return; // typing a question
+  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("textarea")) return; // typing a question; ⌘A, ⌘R, … the browser's
   if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); next(); }
   else if (e.key === "ArrowLeft") prev();
   else if (e.key === "r" || e.key === "R") again();
@@ -239,7 +239,7 @@ if (TOKEN) {
   const $ = (id) => document.getElementById(id);
   const post = (path, body, signal) => fetch(`/__explain/${path}`, { method: "POST", signal, headers: { "content-type": "application/json", "x-explain-token": TOKEN }, body: JSON.stringify(body) });
   // 403: the server was started again, with another key and token
-  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。エージェントが出す新しい URL を開いてください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
+  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。エージェントが出す新しい URL を開いてください" : r.status === 409 ? "前の答えを止めているところです。少し待ってから聞き直してください" : `サーバーの答え ${r.status}`);
   const why = (e) => (e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message);
   // The keys only, the words on hover: with the four buttons, the long hint would push them to a second line
   const hint = document.querySelector(".hint");
@@ -353,7 +353,10 @@ if (TOKEN) {
         if (kept) { answer(ad, kept.a); keptAt(t, keptAs); }
         else ad.append(kept === null ? "\n（次の質問で止めました。残していません）" : "\n（次の質問で止めました。残したかは、開き直すと分かります）");
       }
-      else ad.textContent = `聞けませんでした：${why(e)}`;
+      else {
+        ad.textContent = `聞けませんでした：${why(e)}`;
+        if (!$("q").value.trim()) $("q").value = q; // to ask again as it was
+      }
     }
   };
   // About where this step stops, as in the terminal: the picture the agent is shown.
@@ -372,7 +375,7 @@ if (TOKEN) {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); ask(); }
   });
   addEventListener("keydown", (e) => {
-    if (e.isComposing) return;
+    if (e.isComposing || closed) return; // 閉じました stays
     if (e.key === "Escape") open(null);
     else if (e.key === "?" && !e.target.closest?.("textarea")) { e.preventDefault(); openAsk(); } // not typed into the box
   });

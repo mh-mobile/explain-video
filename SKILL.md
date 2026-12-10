@@ -23,7 +23,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 
 置き場所は尋ねない。diagwalk と同じく、決まった場所に題材ごとのフォルダーを作る。
 
-- **土台** `~/.explain-video/`：Remotion を一度だけ入れる。`~/.explain-video/node_modules/.bin/remotion` がないとき、または `~/.explain-video/` の `package.json` か `package-lock.json` が `<ev>/base/` のものと違うときに、次で入れる。`npm ci` は `package-lock.json` に書かれた版だけを入れる（途中で失敗したら、もう一度。2 回目も失敗したら、エラーを伝えて止める）。
+- **土台** `~/.explain-video/`：Remotion を一度だけ入れる。`~/.explain-video/node_modules/.bin/remotion` がないとき、または `~/.explain-video/` の `package.json`、`package-lock.json`、`tsconfig.json` のどれかが `<ev>/base/` のものと違うときに、次で入れる。`npm ci` は `package-lock.json` に書かれた版だけを入れる（途中で失敗したら、もう一度。2 回目も失敗したら、エラーを伝えて止める）。
 
   ```sh
   mkdir -p ~/.explain-video && cp <ev>/base/package.json <ev>/base/package-lock.json <ev>/base/tsconfig.json ~/.explain-video/ && (cd ~/.explain-video && npm ci)
@@ -125,7 +125,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 
   `<scratchpad>` は一時フォルダー（Claude Code なら会話の scratchpad、なければ `mktemp -d` で作る）。2 行目は、場面ごとに「名前 フレーム」を出す。フレームは次の場面の `from - 1`（最後の場面は `to - 1`）。`to - 1` は次の場面へのフェードの途中で、ほとんど次の場面が写る。`--public-dir` は絶対パスで渡す（`public` だけだと土台の `public/` になる）。
 
-  TSX を直したら、まとめから作り直す。声付きで `lines.json` を直したら、先に `voice.mjs` を流し直す。声付きで 5 行以上ある場面は、場面の最後には直近の 4 行しか写らないので、途中の行の終わりでも見る（行 `i` の終わりのフレームは、場面の `from` に `round(lineAt(場面, i) × fps) + round(sec × fps)` を足したもの。`sec` は `voice.json` のその行の秒）。
+  TSX を直したら、まとめから作り直す。声付きで `lines.json` を直したら、先に `voice.mjs` を流し直す。声付きで 5 行以上ある場面は、場面の最後には直近の 4 行しか写らないので、途中の行の終わりでも見る（行 `i` の終わりのフレームは、場面の `from` に `round(lineAt(場面, i) × fps) + round(max(sec, 0.6) × fps)` を足したもの。`sec` は `voice.json` のその行の秒）。
 
 ## 5. 描画する
 
@@ -136,7 +136,7 @@ node <ev>/render.mjs <フォルダー> <コンポジション id> <フォルダ�
 mp4 の名前はフォルダー名にする（ビューアーは mp4 の名前ごとに状態を持つので、`video.mp4` のような名前だと題材どうしがぶつかる）。
 mp4 の横に `.steps.json`（場面の区切り、フォルダーの場所）と `.src/`（描画したときの `src/` の写し）ができる。
 「no props.scenes」と出たら、3 の区切りを渡し忘れている。
-声付きで「一歩が字幕の行と合わない」と出たら（`Intro：字幕 5 行、一歩 4` の形）、その場面を直して描画し直す。一歩が少ないのは、行のあとの 0.9 秒の間も何かが動いている（図の動きを、その行の声が終わるまでに終える）。多いのは、声のない所で画が 0.6 秒以上止まっている。直さずに渡すと、2 行が 1 歩で流れるか、1 行が途中で止まる。
+声付きで「一歩が字幕の行と合わない」と出たら（`Intro：字幕 5 行、一歩 4` の形）、その場面を直して描画し直す。一歩が少ないのは、行のあとの 0.9 秒の間も何かが動いている（図の動きを、その行の声が終わるまでに終える）。多いのは、声のない所で画が 0.6 秒以上止まっている。「動画にない場面」と出たら、`lines.json` からその場面を消して `voice.mjs` を流し直してから描画し直す（場面を外したのに、行が残っている）。直さずに渡すと、2 行が 1 歩で流れるか、1 行が途中で止まる。
 
 描画したら、ArtiTail に送るときの題名と project を、mp4 の横の `<フォルダー名>.artitail.json` に書いておく。なければ `{"title": "diagwalk PR #5：P で ArtiTail に送る", "project": "diagwalk"}` の形で作る（project の決め方は「ArtiTail に送る」の章）。もうあれば（前に送った）、`id` は残し、`title` と `project` だけを直す。Write ツールで書く（シェルの `echo "…"` だと、題名の中のバッククォートや `$()` をシェルが動かす）。ユーザーがビューアーで最初に `P` を押したときから、この題名と project で送られる。
 

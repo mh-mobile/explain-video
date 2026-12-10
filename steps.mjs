@@ -349,7 +349,7 @@ async function demo() {
   // The still tail cut by a keyframe 0.3 s before the end (a voiced trial: 5 lines, 6 steps), and one that isn't
   const keyTail = "freeze_start: 1\nfreeze_end: 2\nfreeze_start: 23.67\nfreeze_end: 25\n";
   if (JSON.stringify(stops(keyTail, 0.25, true)) !== "[[1,1.9]]" || JSON.stringify(stops(keyTail, 0.25, false)) !== "[[1,1.9],[23.67,24.9]]") throw new Error("stops: a keyframe in the tail");
-  if (JSON.stringify(unlikeIn(["A", "A", "B", "C"], { A: [{}, {}], B: [{}, {}], C: "x" })) !== JSON.stringify(["B：字幕 2 行、一歩 1"]) || unlikeIn(["A"], null).length) throw new Error("unlikeIn");
+  if (JSON.stringify(unlikeIn(["A", "A", "B", "C"], { A: [{}, {}], B: [{}, {}], C: "x" })) !== JSON.stringify(["B：字幕 2 行、一歩 1"]) || unlikeIn(["A"], null).length || !unlikeIn(["A"], { A: [{}], Old: [{}] })[0]?.startsWith("Old：動画にない")) throw new Error("unlikeIn");
   const pv = { p: [[1, 1.5], [2, 3]], duration: 5 }; // steps ending at 1.15, 2.15, 4.95
   if (JSON.stringify(placed([{ step: 5, end: 4.95 }, { step: 1, end: 1.15 }, { step: 2 }, { step: 9, end: 2.2 }], pv).map((e) => e.step)) !== "[3,1,2,2]" || placed([{ step: 4, end: 1 }], null)[0].step !== 4) throw new Error("placed");
   // Halves that meet at a keyframe (100 s, the pause of a voiced line), or start while its quality settles (120 s);
@@ -413,6 +413,13 @@ async function demo() {
     const vj = (o) => [["voice.json", JSON.stringify(o)]];
     if (!eq([soundOf(box(9), sd, [], [[1, 2]], 3), soundOf(heardV, sd, [], [[1, 2]], 3), soundOf(heardV, sd, vj({ A: [{ text: "あ" }] }), [[1, 2]], 3), soundOf(heardV, sd, vj({ B: [{ text: "い" }] }), [[1, 2]], 3)],
       [{ audio: false, first: false }, { audio: true, first: true }, { audio: true, first: true }, { audio: true, first: false }])) throw new Error("soundOf");
+    // Sound longer than the picture: the last step's frame is the picture's last, and one past it isn't taken as written
+    const longer = join(tmp, "longer.mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", box(9), "-f", "lavfi", "-i", "sine=d=60", "-c:v", "copy", longer]);
+    const endPng = join(tmp, "end.png");
+    writeFileSync(endPng, "old");
+    if (!(await still(longer, lengthOf(longer) - 0.05, endPng).done) || readFileSync(endPng, "latin1").startsWith("old")) throw new Error("still: the picture's last frame");
+    if (await still(longer, Number(probe(longer, "format=duration")) - 0.05, endPng).done) throw new Error("still: past the picture taken as written");
     const v = join(tmp, "v.mp4");
     writeFileSync(v, "video");
     try { linkVideo(v, tmp); throw new Error("linkVideo: took the video's own folder"); } catch (e) { if (e.message.startsWith("linkVideo")) throw e; }
@@ -698,10 +705,10 @@ const findStops = (video) => {
 const joinedLog = (video, freezes) => {
   let k = null;
   const same = (t) => (k ??= keyframes(video)).some((x) => Math.abs(x - t) < 0.02) && stillFrom(video, Math.max(0, t - 0.1), -50, 0.2);
-  return joined(freezes, same, Number(probe(video, "format=duration")));
+  return joined(freezes, same, lengthOf(video));
 };
 const stopsIn = (video, log) => {
-  const duration = Number(probe(video, "format=duration"));
+  const duration = lengthOf(video);
   const last = Number(log.match(/freeze_end: ([\d.]+)\s*$/)?.[1]);
   return stops(log, 0.25, Boolean(last) && stillTail(video, last, duration));
 };
@@ -729,11 +736,15 @@ const stillFrom = (video, t, n = -80, len = 0) => {
   const s = log.match(/freeze_start: ([\d.]+)/);
   return Boolean(s) && Number(s[1]) < 0.1 && !log.includes("freeze_end");
 };
+// The picture's length: the file's (format=duration) is the longest stream's, and a voiced video's sound may end
+// after the last frame; a frame asked for past that isn't written. The file's when the stream doesn't say (webm).
+const lengthOf = (video) => Number(probe(video, "stream=duration")) || Number(probe(video, "format=duration"));
 const probe = (video, entry) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", entry, "-of", "csv=p=0", video], { encoding: "utf8" }).trim();
 // The frame at t seconds, as a PNG. done: whether it was written (ffmpeg may be missing or fail).
 const still = (video, t, png) => {
+  rmSync(png, { force: true }); // ffmpeg ends well without writing one past the end: the one before would be taken for it
   const p = spawn("ffmpeg", ["-v", "error", "-y", "-ss", String(t), "-i", video, "-frames:v", "1", png], { stdio: "ignore" });
-  p.done = new Promise((ok) => { p.on("error", () => ok(false)); p.on("close", (code) => ok(code === 0)); });
+  p.done = new Promise((ok) => { p.on("error", () => ok(false)); p.on("close", (code) => ok(code === 0 && existsSync(png))); });
   return p;
 };
 
@@ -742,7 +753,7 @@ function stepsOf(video) {
   video = resolve(video);
   const side = sidecar(video); // first: it may refuse the video
   const p = findStops(video);
-  const duration = Number(probe(video, "format=duration"));
+  const duration = lengthOf(video);
   const sources = sourcesOf(side);
   const v = {
     video, p, duration, side, sources, total: p.length + 1, heads: headings(sources, side), dir: cacheDir(video), qaFile: `${stem(video)}.qa.jsonl`,
@@ -785,7 +796,7 @@ export const lineOf = (v, n, scene, count) => {
 // is cut in two). scenes: each step's scene; said: voice.json.
 export const unlikeIn = (scenes, said) =>
   Object.entries(said ?? {}).filter(([, l]) => Array.isArray(l)).map(([c, l]) => [c, l.length, scenes.filter((x) => x === c).length])
-    .filter(([, a, b]) => a !== b).map(([c, a, b]) => `${c}：字幕 ${a} 行、一歩 ${b}`);
+    .filter(([, a, b]) => a !== b).map(([c, a, b]) => (b ? `${c}：字幕 ${a} 行、一歩 ${b}` : `${c}：動画にない場面（lines.json に残っている）`));
 // For render.mjs, once it has made the video.
 export const unlike = (video) => {
   const v = stepsOf(video);
@@ -897,6 +908,7 @@ function term(video) {
   const tmp = mkdtempSync(join(tmpdir(), "steps-"));
   process.on("exit", () => rmSync(tmp, { recursive: true, force: true })); // however it ends, a crash while starting too
   process.stdin.setRawMode(true);
+  process.stdin.setEncoding("utf8"); // a character split between two reads stays whole (a long paste of Japanese)
   process.stdout.write("\x1b[16t"); // the size of a character cell in pixels; the reply comes in with the keys
   // Can it draw a kitty image from a file (t=t, as the frames are sent)? A terminal that can answers OK.
   // The device attributes asked after it are answered by every terminal, so their reply says the answers are all in.
@@ -922,11 +934,14 @@ function term(video) {
   const loud = soundOf(video, side, v.sources, v.p, duration).audio;
   let quiet = false;
   let noPlayer = false; // ffplay missing: said once
+  let voice = null; // the ffplay playing: stopped by the next step, m, q, whether its picture is still up or not
+  const hush = () => { voice?.kill("SIGKILL"); voice = null; };
   const sound = (from, count) => {
+    hush();
     if (!loud || quiet || noPlayer) return null;
     const a = spawn("ffplay", ["-nodisp", "-autoexit", "-vn", "-loglevel", "error", "-ss", String(from / fps), "-t", String(count / fps), ...(speed !== 1 ? ["-af", `atempo=${speed}`] : []), video], { stdio: "ignore" });
     a.on("error", (e) => { noPlayer = true; say(e.code === "ENOENT" ? "声を出すには ffplay が要る（ffmpeg に付いてくる。brew install ffmpeg）" : e.message); });
-    return a;
+    return (voice = a);
   };
   // When timg asks the terminal something (always, when drawing with kitty's protocol: it wants to know if it's in
   // tmux), it saves the terminal's mode, changes it, and puts the saved one back, dropping keys typed meanwhile.
@@ -966,7 +981,7 @@ function term(video) {
   const picture = (from, count, box, realtime, withKeys = false) => {
     const cols = process.stdout.columns || 120;
     const below = () => withKeys && process.stdout.write(`${under()}\x1b[H`);
-    const heard = realtime ? sound(from, count) : null; // stopped with the picture
+    if (realtime) sound(from, count); // stopped with the picture, by stop()
     if (!kitty) {
       used = box;
       below();
@@ -976,9 +991,7 @@ function term(video) {
       const p = spawn("timg", timg(["-V", "-g", `${cols}x${box}`, "-"]), { stdio: [f.stdout, "inherit", "ignore"] });
       f.stdout.destroy(); // timg's now: ffmpeg ends when timg does
       p.on("error", (e) => { f.kill(); say(e.code === "ENOENT" ? "timg が見つからない（brew install timg）" : e.message); });
-      p.heard = heard;
       p.halt = () => {
-        heard?.kill("SIGKILL");
         f.kill("SIGKILL");
         p.kill("SIGINT"); // timg stops at a frame boundary
         setTimeout(() => p.kill("SIGKILL"), 500).unref();
@@ -1009,10 +1022,8 @@ function term(video) {
         process.stdout.write(`\x1b[H\x1b_Ga=T,f=100,t=t,i=${id},p=1,c=${w},r=${rows},C=1,q=2;${Buffer.from(file).toString("base64")}\x1b\\\x1b_Ga=d,d=I,i=${3 - id},q=2\x1b\\`);
       }
     });
-    p.heard = heard;
     p.halt = () => {
       live = false;
-      heard?.kill("SIGKILL");
       p.kill("SIGKILL");
     };
     return p;
@@ -1027,6 +1038,7 @@ function term(video) {
   let shown = 0; // goes up with every draw; a draw that has been overtaken leaves the screen alone
   const stop = () =>
     new Promise((done) => {
+      hush();
       const p = player;
       if (!p) return done();
       p.once("close", done);
@@ -1158,10 +1170,10 @@ function term(video) {
     // Off at once; on from the next step played (this one goes on without it).
     if (k === "m" && loud) {
       quiet = !quiet;
-      if (quiet) player?.heard?.kill("SIGKILL");
+      if (quiet) hush();
       return void process.stdout.write(`\x1b7${under()}\x1b8`);
     }
-    if (k === "q") quit();
+    if (k === "q") sending ? say("ArtiTail に送っている途中です。送り終えてから q") : quit();
     // The question is about where this step stops: show that frame, and the prompt under it.
     else if (k === "?") { mode = "input"; typed = ""; draw(step, false); }
     else if (k === "\x1b") draw(step, false);
@@ -1202,7 +1214,7 @@ function term(video) {
   // and the cursor (timg hides it while it plays) and line wrapping back.
   process.on("exit", () => {
     player?.kill("SIGKILL");
-    player?.heard?.kill("SIGKILL"); // its sound too
+    hush(); // its sound too
     child?.kill("SIGKILL"); // this process ends now: no timer left to KILL one that stays
     v.framer?.kill();
     try { process.stdout.write(`${kitty ? "\x1b_Ga=d,d=A,q=2\x1b\\" : ""}\x1b[?7h\x1b[?25h`); } catch {}
@@ -1395,7 +1407,7 @@ try {
     const side = sidecar(mp4(video)); // first: it may refuse the video
     try { linkVideo(video, outDir); } catch (e) { console.error(e.message); process.exit(2); }
     const s = findStops(video);
-    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side)), null, soundOf(video, side, sourcesOf(side), s, Number(probe(video, "format=duration")))), false, 0o644); chmodSync(join(outDir, "index.html"), 0o644); } // a page to share (also one written 0600 before)
+    try { put(join(outDir, "index.html"), viewerPage(viewerHtml(), basename(video), s, pageSide(side, headings(sourcesOf(side), side)), null, soundOf(video, side, sourcesOf(side), s, lengthOf(video))), false, 0o644); chmodSync(join(outDir, "index.html"), 0o644); } // a page to share (also one written 0600 before)
     catch (e) { if (e.code === "ELOOP") refuse(`${join(outDir, "index.html")} はリンクなので書かない`); throw e; }
     console.log(`${s.length + 1} steps → ${join(outDir, "index.html")}`);
   }

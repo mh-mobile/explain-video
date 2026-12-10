@@ -65,6 +65,11 @@ export async function send({ memoFile, files, title, defaultTitle, project, desc
   const post = (id) =>
     new Promise((ok, fail) => {
       const p = spawn("curl", curlArgs(url, { ...meta, id }, files), { stdio: ["ignore", "pipe", "pipe"] });
+      // Ended with this process (the server stopped, ^C): a curl left to finish would make an artifact whose id no
+      // memo keeps, and the next send would make another.
+      const end = () => p.kill("SIGKILL");
+      process.once("exit", end);
+      p.on("close", () => process.off("exit", end));
       let out = "";
       let err = "";
       p.stdout.setEncoding("utf8");
