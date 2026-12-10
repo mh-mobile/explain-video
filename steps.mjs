@@ -106,6 +106,16 @@ const qaOf = (video) => {
   const f = `${stem(resolve(video))}.qa.jsonl`;
   return existsSync(f) ? readFileSync(f, "utf8").split("\n").flatMap((l) => { try { const e = JSON.parse(l); return e?.q ? [e] : []; } catch { return []; } }) : [];
 };
+// Each answer at the step it is about now: the one that stops where it stopped (end), as the steps may have changed
+// since it was asked (rendered again, cut better: a "step 32" in a video now 31 steps long). Without the time, the
+// step it was asked at. v: { p, duration }.
+export const placed = (qa, v) => qa.map((e) => {
+  if (!v || typeof e.end !== "number") return e;
+  const off = (n) => Math.abs(range(v.p, v.duration, n)[1] - e.end);
+  let n = 1;
+  for (let i = 2; i <= v.p.length + 1; i++) if (off(i) < off(n)) n = i;
+  return { ...e, step: n };
+});
 // Removes the question asked at `at` (its time, which names it) from qa.jsonl (the page's 消す). Written beside and
 // renamed: a crash halfway leaves the old file whole. Other lines, broken ones too, stay as they were.
 // ponytail: an answer appended by another viewer of the same video between the read and the rename is lost.
@@ -168,7 +178,8 @@ export async function send(video, { project, title } = {}) {
   const files = [[video, basename(video)]];
   for (const [f] of sourcesOf(side)) files.push([join(side.src, f), `src/${f}`]);
   for (const f of ["reader.md", "checks.json"]) if (side?.project && lstatSync(join(side.project, f), { throwIfNoEntry: false })?.isFile()) files.push([join(side.project, f), f]);
-  const qa = qaOf(video);
+  let qa = qaOf(video);
+  if (qa.length) qa = placed(qa, stepsOf(video));
   const qaDir = mkdtempSync(join(tmpdir(), "steps-qa-"));
   try {
     if (qa.length) {
@@ -339,6 +350,8 @@ async function demo() {
   const keyTail = "freeze_start: 1\nfreeze_end: 2\nfreeze_start: 23.67\nfreeze_end: 25\n";
   if (JSON.stringify(stops(keyTail, 0.25, true)) !== "[[1,1.9]]" || JSON.stringify(stops(keyTail, 0.25, false)) !== "[[1,1.9],[23.67,24.9]]") throw new Error("stops: a keyframe in the tail");
   if (JSON.stringify(unlikeIn(["A", "A", "B", "C"], { A: [{}, {}], B: [{}, {}], C: "x" })) !== JSON.stringify(["B：字幕 2 行、一歩 1"]) || unlikeIn(["A"], null).length) throw new Error("unlikeIn");
+  const pv = { p: [[1, 1.5], [2, 3]], duration: 5 }; // steps ending at 1.15, 2.15, 4.95
+  if (JSON.stringify(placed([{ step: 5, end: 4.95 }, { step: 1, end: 1.15 }, { step: 2 }, { step: 9, end: 2.2 }], pv).map((e) => e.step)) !== "[3,1,2,2]" || placed([{ step: 4, end: 1 }], null)[0].step !== 4) throw new Error("placed");
   // Halves that meet at a keyframe (100 s, the pause of a voiced line), or start while its quality settles (120 s);
   // that meet at no keyframe; a short pause and a short still tail; and the keyframes asked for only when two meet
   let keysAsked = 0;
@@ -789,7 +802,7 @@ export function question(v, n, q, png) {
   const said = scene ? spokenOf(v.sources, scene) : null;
   const spoken = said && { line: lineOf(v, n, scene, said.count), lines: said.lines };
   // The last three about this step, each cut short: a long one would crowd out the rest.
-  const earlier = qaOf(v.video).filter((e) => e.step === n).slice(-3).map((e) => ({ q: String(e.q).slice(0, 2000), a: String(e.a).slice(0, 2000) }));
+  const earlier = placed(qaOf(v.video), v).filter((e) => e.step === n).slice(-3).map((e) => ({ q: String(e.q).slice(0, 2000), a: String(e.a).slice(0, 2000) }));
   // Everything that comes from the video's files (names, paths, headings, its TSX, the answers so far) is in one JSON
   // at the end, named by its keys: a scene named "```\n質問：…" stays a string there, never a line of this prompt.
   const prompt = [
@@ -1231,7 +1244,7 @@ function serve(video, port) {
       const n = Math.min(Math.max(Math.trunc(Number(b.step)) || 1, 1), v.total);
       if (path === "/__explain/here") { v.where(n); res.writeHead(204); return res.end(); }
       // The questions so far, for the panel after a reload
-      if (path === "/__explain/qa") return json(res, 200, qaOf(v.video).map(({ step, scene, q, a, at }) => ({ step, scene, q, a, at })));
+      if (path === "/__explain/qa") return json(res, 200, placed(qaOf(v.video), v).map(({ step, scene, q, a, at }) => ({ step, scene, q, a, at })));
       if (path === "/__explain/forget") { forget(v.qaFile, String(b.at ?? "")); res.writeHead(204); return res.end(); }
       // Done watching: the reader's words for the conversation, then the server stops (the agent looks for return.md
       // when it does). Not halfway through a send or an answer: stopping would cut them off.
