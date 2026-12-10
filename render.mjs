@@ -58,5 +58,10 @@ writeFileSync(
 );
 console.log(`\n${out}\n${base}.steps.json${props.scenes ? "" : "  (no props.scenes: steps will be guessed from the picture)"}`);
 // A voiced scene should step a line at a time: said here, or two lines play as one step and no one sees it.
-const off = (await import("./steps.mjs")).unlike(out);
-if (off.length) console.log(`\n一歩が字幕の行と合わない（SKILL.md の「声を付ける」）：\n${off.join("\n")}`);
+// The video is made by now: a failure here is said, not taken for the render's.
+try {
+  const off = (await import("./steps.mjs")).unlike(out);
+  if (off.length) console.log(`\n一歩が字幕の行と合わない（SKILL.md の「声を付ける」）：\n${off.join("\n")}`);
+} catch (e) {
+  console.log(`\n一歩と字幕の行を比べられなかった：${String(e.message).split("\n")[0]}`);
+}

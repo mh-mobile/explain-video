@@ -98,7 +98,8 @@ const note = (text, warn = false) => {
   noteEl.textContent = text;
   noteEl.classList.toggle("warn", warn);
 };
-v.addEventListener("error", () => note("動画を読み込めません。サーバーが止まっていないか確かめてください（エージェントに開き直してもらう）", true));
+let closed = false; // 終える stopped the server on purpose: its absence is no trouble
+v.addEventListener("error", () => closed || note("動画を読み込めません。サーバーが止まっていないか確かめてください（エージェントに開き直してもらう）", true));
 const total = STOPS.length + 1;
 // STOPS: [stop, go] for each pause. A step played by hand starts where the pause before it ends.
 const startOf = (n) => (n <= 1 ? 0 : STOPS[n - 2][1]);
@@ -250,18 +251,21 @@ if (TOKEN) {
   const at = (n, scene) => `${n} / ${total} 歩目${scene ? `・${named(scene)}` : ""}`;
   // Asked on the button itself, pressed again within 4 s, not with confirm(): a dialog stops the whole page until it
   // is answered, and a browser that doesn't show it (Arc) leaves the page stuck, keys and all.
+  // The label is back before f runs (f may say how it went on it); presses while f runs do nothing.
   const twice = (b, again, f) => {
+    const label = b.textContent;
     let armed = null;
-    b.onclick = () => {
+    b.onclick = async () => {
+      if (armed === "running") return;
       if (!armed) {
-        const label = b.textContent;
         b.textContent = again;
         armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000);
         return;
       }
       clearTimeout(armed);
-      armed = null;
-      f();
+      armed = "running";
+      b.textContent = label;
+      try { await f(); } finally { armed = null; }
     };
   };
 
@@ -401,7 +405,10 @@ if (TOKEN) {
       const r = await post("finish", { text: $("back").value });
       const x = r.ok ? {} : await r.json().catch(() => ({}));
       if (!r.ok) throw x.error ? new Error(x.error) : failed(r);
-      // Only the message is left: nothing here works any more
+      // Only the message is left: nothing here works any more, nor is told to the server
+      closed = true;
+      onStep = () => {};
+      clearTimeout(timer);
       $("donep").replaceChildren(div("a", "閉じました。元の会話に戻ってください（エージェントがまとめに入ります）。\nこのタブは閉じてかまいません。"));
       document.querySelectorAll("#served button, .panel button").forEach((b) => (b.disabled = true));
     } catch (e) {
