@@ -93,6 +93,72 @@ and, if you used the voice engine but not the VOICEVOX app (which keeps its dict
 
 Codex should work too (it finds and reads the skill with codex-cli 0.167; a whole run is untested): link it into `~/.agents/skills` instead (and add the Remotion skills with `-a codex`), and mention it as `$explain-video`. Codex asks before writing outside the workspace or using the network.
 
+## Adding the zundamon voice (optional)
+
+The voice is added only when you ask for it; otherwise videos stay silent as before.
+
+### Setup
+
+Either of these works:
+
+- **The VOICEVOX app** ([voicevox.hiroshiba.jp](https://voicevox.hiroshiba.jp)), left open while the voice is made.
+- **The VOICEVOX engine alone** (Apple Silicon Macs). With neither, the agent asks before installing it into
+  `~/.explain-video/voicevox/` (version 0.26.2, a 2 GB download, about 4 GB free while unpacking, checksum
+  verified). To install it yourself:
+
+  ```sh
+  mkdir -p ~/.explain-video/voicevox && (
+    cd ~/.explain-video/voicevox && V=voicevox_engine-macos-arm64-0.26.2.vvpp
+    curl -fLO "https://github.com/VOICEVOX/voicevox_engine/releases/download/0.26.2/$V" \
+      && echo "7202ccc495ac908b7efc9c6fe324110550c1f5e34119e1b1cf7be9393218600b  $V" | shasum -a 256 -c - \
+      && rm -rf engine.part && unzip -q "$V" -d engine.part && rm -rf engine && mv engine.part engine
+    rc=$?; rm -rf "$V" engine.part; exit $rc
+  )
+  ```
+
+`voice.mjs` starts the engine when it makes the voice and stops it afterwards; nothing stays running. To use
+an engine on another machine, point `VOICEVOX_URL` at it.
+
+### Asking for it
+
+Mention the voice with the topic:
+
+```
+/explain-video diagwalk PR #5, voiced by zundamon
+```
+
+To voice a video you made earlier without one, ask for that ("add the zundamon voice to the earlier … video").
+It is made in a new folder, so the old video and its Q&A stay.
+
+If the topic looks like a use the terms forbid (politics, religion, attacking or backing a person or group),
+the agent says so and makes it silent.
+
+### Watching
+
+Open a voiced video in the browser version (the terminal viewer has no sound).
+
+- It opens playing step 1 muted: browsers allow no sound before a key or a click.
+- The first `→` or click turns the sound on and plays step 1 again, heard.
+- `m` or the 🔇 button mutes and unmutes.
+- The other keys (`←`, `r`, `a`, `<` `>`, `?`) work as in a silent video.
+
+### Fixing a reading
+
+The captions and their readings are in the topic folder's `src/lines.json`. For Latin letters and code names,
+write the reading in `yomi` (`text` is what the screen shows).
+
+```json
+{ "Intro": ["ずんだもんが説明するのだ。", { "text": "steps.mjs が区切るのだ。", "yomi": "ステップスエムジェーエスが区切るのだ。" }] }
+```
+
+Ask the agent to fix a reading and it remakes the voice and renders again. If you edit the file yourself, run
+`node <this repository>/voice.mjs <topic folder>` before rendering (only changed lines are remade).
+
+### Removing it
+
+Delete `~/.explain-video/voicevox/` to remove the engine; voiced videos keep their sound, which is in the mp4.
+If you don't use the VOICEVOX app, delete `~/Library/Application Support/voicevox-engine/` too.
+
 ## Files
 
 - `SKILL.md`: the procedure the agent follows.

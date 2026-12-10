@@ -61,6 +61,64 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-video ~/.claude/skills/explain-vide
 
 Codex でも使えるはずです（codex-cli 0.167 で、スキルを見つけて読めることは確かめました。最後まで通しては試していません）。`~/.agents/skills` にリンクし（Remotion のスキルも `-a codex` で入れる）、`$explain-video` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
+## ずんだもんの声を付ける（任意）
+
+声は頼んだときだけ付きます。頼まなければ、これまでどおり声なしの動画になります。
+
+### 用意
+
+次のどちらかがあれば使えます。
+
+- **VOICEVOX のアプリ**（[公式サイト](https://voicevox.hiroshiba.jp)から入れる）。声を作る間、開いておきます。
+- **VOICEVOX のエンジンだけ**（Apple Silicon の Mac）。アプリもエンジンもなければ、エージェントが入れてよいかを尋ね、`~/.explain-video/voicevox/` に入れます（版 0.26.2、2 GB のダウンロード、展開の間は約 4 GB の空き、照合つき）。自分で入れるなら、次のとおりです。
+
+  ```sh
+  mkdir -p ~/.explain-video/voicevox && (
+    cd ~/.explain-video/voicevox && V=voicevox_engine-macos-arm64-0.26.2.vvpp
+    curl -fLO "https://github.com/VOICEVOX/voicevox_engine/releases/download/0.26.2/$V" \
+      && echo "7202ccc495ac908b7efc9c6fe324110550c1f5e34119e1b1cf7be9393218600b  $V" | shasum -a 256 -c - \
+      && rm -rf engine.part && unzip -q "$V" -d engine.part && rm -rf engine && mv engine.part engine
+    rc=$?; rm -rf "$V" engine.part; exit $rc
+  )
+  ```
+
+エンジンは、声を作るときに `voice.mjs` が起動し、終われば止めます。常駐はしません。ほかの機械のエンジンを使うときは、`VOICEVOX_URL` で指します。
+
+### 頼み方
+
+題材と一緒に「ずんだもんの声付きで」と書きます。
+
+```
+/explain-video diagwalk の PR #5 を、ずんだもんの声付きで
+```
+
+前に作った声なしの動画に声を付けたいときは、「前の〇〇の動画に、ずんだもんの声を付けて」と頼みます。新しいフォルダーに写して作るので、前の動画と問答は残ります。
+
+題材が規約で禁じられた使い方（政治や宗教、人や団体の批判や応援など）に当たりそうなときは、エージェントが理由を伝えて、声なしで作ります。
+
+### 見方
+
+声付きの動画はブラウザ版で開きます（ターミナル版は音が出ません）。
+
+- 開くと、1 歩目を消音で流します。ブラウザーは、キーかクリックの前には音を出させないためです。
+- 最初の `→` かクリックで音が出て、1 歩目を声付きで流し直します。
+- `m` か 🔇 のボタンで、消音を切り替えます。
+- そのほかのキー（`←`、`r`、`a`、`<` `>`、`?`）は、声なしの動画と同じです。
+
+### 読みを直す
+
+字幕と読みは、題材のフォルダーの `src/lines.json` にあります。英字やコードの名前は、`yomi` に読みを書きます（画面には `text` が出ます）。
+
+```json
+{ "Intro": ["ずんだもんが説明するのだ。", { "text": "steps.mjs が区切るのだ。", "yomi": "ステップスエムジェーエスが区切るのだ。" }] }
+```
+
+直したいときは、エージェントに「〇〇の読みを△△に直して」と頼めば、声の作り直しから描画までやり直します。手で直したときは、`node <このリポジトリ>/voice.mjs <題材のフォルダー>` を流してから描画します（変わった行だけ作り直します）。
+
+### 消すとき
+
+`~/.explain-video/voicevox/` を消せば、エンジンがなくなります。作った動画の声は mp4 に入っているので、そのまま聞けます。VOICEVOX のアプリを使っていなければ、`~/Library/Application Support/voicevox-engine/` も消します。
+
 ## ファイル
 
 - `SKILL.md`：エージェントが従う手順
