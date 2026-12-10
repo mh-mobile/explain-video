@@ -126,6 +126,7 @@ Codex でも使えるはずです（codex-cli 0.167 で、スキルを見つけ�
 ## ファイル
 
 - `SKILL.md`：エージェントが従う手順
+- `docs/developing.md`：この道具を直すときの説明（試験の方法、守り、これまでの不具合の理由）
 - `render.mjs`：動画を描画し、mp4 の横に場面の区切りと `src/` の写しを書き出す
 - `steps.mjs`：ターミナル版（`--term`）、ブラウザ版（`--serve`）、ArtiTail への送信（`--send`）。`node steps.mjs --self-test` で自己テストを流せます。
 - `voice.mjs`、`voice/voice.tsx`：声を付ける（任意。字幕を VOICEVOX で WAV にし、その部品で流す）。`node voice.mjs --self-test` で自己テストを流せます。

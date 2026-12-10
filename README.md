@@ -167,6 +167,7 @@ If you don't use the VOICEVOX app, delete `~/Library/Application Support/voicevo
 ## Files
 
 - `SKILL.md`: the procedure the agent follows.
+- `docs/developing.md`: notes for changing the tool (in Japanese): how to test it, what it guards, and why past bugs happened.
 - `render.mjs`: renders a composition and writes the scene boundaries and a copy of `src/` beside the mp4.
 - `steps.mjs`: the terminal viewer (`--term`), the browser version (`--serve`), and `--send` to ArtiTail.
   `node steps.mjs --self-test` runs its checks.
