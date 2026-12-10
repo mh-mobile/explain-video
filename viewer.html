@@ -59,7 +59,7 @@
   <span id="served">
     <button id="ask" title="この一歩について質問する（?）">? 質問</button>
     <button id="talk" title="これまでの問答を開く・閉じる">問答（0）</button>
-    <button id="send" title="ArtiTail へ送る">ArtiTail へ</button>
+    <button id="send" title="この動画と問答を ArtiTail へ送る（前に送っていれば、同じ成果物の新しい版）">ArtiTail へ</button>
     <button id="end" title="見終えて、元の会話に戻る">終える</button>
   </span>
 </nav>
@@ -232,6 +232,22 @@ if (TOKEN) {
   const isOpen = (p) => p.classList.contains("open");
   const named = (scene) => (scene ? (SIDE?.headings?.[scene] ? `${SIDE.headings[scene]}（${scene}）` : scene) : "");
   const at = (n, scene) => `${n} / ${total} 歩目${scene ? `・${named(scene)}` : ""}`;
+  // Asked on the button itself, pressed again within 4 s, not with confirm(): a dialog stops the whole page until it
+  // is answered, and a browser that doesn't show it (Arc) leaves the page stuck, keys and all.
+  const twice = (b, again, f) => {
+    let armed = null;
+    b.onclick = () => {
+      if (!armed) {
+        const label = b.textContent;
+        b.textContent = again;
+        armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000);
+        return;
+      }
+      clearTimeout(armed);
+      armed = null;
+      f();
+    };
+  };
 
   // The step on screen, for the agent ("ここ"): told once it has stayed there a moment.
   let told = 0;
@@ -257,14 +273,13 @@ if (TOKEN) {
   const keptAt = (t, at) => {
     t.classList.add("kept");
     if (at) {
-      const b = Object.assign(document.createElement("button"), { className: "forget", textContent: "消す", title: "この問答を消す" });
-      b.onclick = async () => {
-        if (!confirm("この問答を消しますか？\nqa.jsonl からも消えます（ArtiTail に送った版には残ります）。")) return;
+      const b = Object.assign(document.createElement("button"), { className: "forget", textContent: "消す", title: "この問答を消す。qa.jsonl からも消える（ArtiTail に送った版には残る）" });
+      twice(b, "もう一度で消す", async () => {
         const r = await post("forget", { at }).catch(() => null);
-        if (!r?.ok) return alert(r ? failed(r).message : "サーバーが止まっていないか確かめてください");
+        if (!r?.ok) return Object.assign(b, { textContent: "消せません", title: r ? failed(r).message : "サーバーが止まっていないか確かめてください" });
         t.remove();
         count();
-      };
+      });
       t.querySelector(".where").append(b);
     }
     count();
@@ -342,8 +357,7 @@ if (TOKEN) {
   });
 
   // The result in the log, not on the button: a URL or an error is too long for it
-  $("send").onclick = async () => {
-    if (!confirm("この動画と、ここでの問答を ArtiTail に送りますか？\n前に送っていれば、同じ成果物の新しい版になります。")) return;
+  twice($("send"), "もう一度で送る", async () => {
     open($("askp"));
     const said = div("a", "ArtiTail に送っています…");
     add("", said);
@@ -360,7 +374,7 @@ if (TOKEN) {
       said.textContent = `送れませんでした：${why(e)}`;
     }
     Object.assign(button, { disabled: false, textContent: "ArtiTail へ" });
-  };
+  });
 
   // Done watching: what to tell the conversation goes to <video>.return.md, and the server stops. The agent that
   // started it hears it end and reads that, with the questions.
