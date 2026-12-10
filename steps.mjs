@@ -918,12 +918,22 @@ function term(video) {
   let auto = null; // while playing to the end: the timer moving the step on
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   let speed = 1;
+  // A voiced video's sound, with what plays: ffplay (it comes with ffmpeg) from the same time, as fast. m: off and on.
+  const loud = soundOf(video, side, v.sources, v.p, duration).audio;
+  let quiet = false;
+  let noPlayer = false; // ffplay missing: said once
+  const sound = (from, count) => {
+    if (!loud || quiet || noPlayer) return null;
+    const a = spawn("ffplay", ["-nodisp", "-autoexit", "-vn", "-loglevel", "error", "-ss", String(from / fps), "-t", String(count / fps), ...(speed !== 1 ? ["-af", `atempo=${speed}`] : []), video], { stdio: "ignore" });
+    a.on("error", (e) => { noPlayer = true; say(e.code === "ENOENT" ? "声を出すには ffplay が要る（ffmpeg に付いてくる。brew install ffmpeg）" : e.message); });
+    return a;
+  };
   // When timg asks the terminal something (always, when drawing with kitty's protocol: it wants to know if it's in
   // tmux), it saves the terminal's mode, changes it, and puts the saved one back, dropping keys typed meanwhile.
   // Put raw mode back after each timg, never while one runs: a mode changed under it is the one it would restore.
   // setRawMode(true) does nothing when node thinks it's already raw, hence off and on.
   const reraw = () => { process.stdin.setRawMode(false); process.stdin.setRawMode(true); };
-  const keys = () => `→ 次へ   ← 前へ   r もう一度   ${auto ? "a 止める" : "a 自動再生"}   < > 速さ   ? 質問   P ArtiTail へ   q 終わる`;
+  const keys = () => `→ 次へ   ← 前へ   r もう一度   ${auto ? "a 止める" : "a 自動再生"}   < > 速さ   ${loud ? (quiet ? "m 音を出す   " : "m 音を消す   ") : ""}? 質問   P ArtiTail へ   q 終わる`;
   // Columns a text takes, roughly: CJK two.
   const width = (t) => [...t].reduce((n, c) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(c) ? 2 : 1), 0);
   // A line of text that never wraps: cut short of the edge, and autowrap off while it's written in case the guess is short.
@@ -956,6 +966,7 @@ function term(video) {
   const picture = (from, count, box, realtime, withKeys = false) => {
     const cols = process.stdout.columns || 120;
     const below = () => withKeys && process.stdout.write(`${under()}\x1b[H`);
+    const heard = realtime ? sound(from, count) : null; // stopped with the picture
     if (!kitty) {
       used = box;
       below();
@@ -965,7 +976,9 @@ function term(video) {
       const p = spawn("timg", timg(["-V", "-g", `${cols}x${box}`, "-"]), { stdio: [f.stdout, "inherit", "ignore"] });
       f.stdout.destroy(); // timg's now: ffmpeg ends when timg does
       p.on("error", (e) => { f.kill(); say(e.code === "ENOENT" ? "timg が見つからない（brew install timg）" : e.message); });
+      p.heard = heard;
       p.halt = () => {
+        heard?.kill("SIGKILL");
         f.kill("SIGKILL");
         p.kill("SIGINT"); // timg stops at a frame boundary
         setTimeout(() => p.kill("SIGKILL"), 500).unref();
@@ -996,8 +1009,10 @@ function term(video) {
         process.stdout.write(`\x1b[H\x1b_Ga=T,f=100,t=t,i=${id},p=1,c=${w},r=${rows},C=1,q=2;${Buffer.from(file).toString("base64")}\x1b\\\x1b_Ga=d,d=I,i=${3 - id},q=2\x1b\\`);
       }
     });
+    p.heard = heard;
     p.halt = () => {
       live = false;
+      heard?.kill("SIGKILL");
       p.kill("SIGKILL");
     };
     return p;
@@ -1021,7 +1036,7 @@ function term(video) {
   const footer = (more = "") => {
     const scene = sceneAt(side, endOf(step));
     const at = ` ${auto ? "▶ " : ""}${speed !== 1 ? `×${speed} ` : ""}${scene ? `${label(heads, scene)} · ` : ""}${step} / ${total}    ${more}`;
-    return cut(width(at + keys()) < (process.stdout.columns || 80) ? at + keys() : `${at}→ ← r a < > ? P q`);
+    return cut(width(at + keys()) < (process.stdout.columns || 80) ? at + keys() : `${at}→ ← r a < > ${loud ? "m " : ""}? P q`);
   };
   // The line under the picture, from its start: the footer, or the question being typed (it may wrap; what was below it goes).
   const under = () => `\x1b[${used + 1};1H\x1b[2K${mode === "watch" ? footer() : mode === "input" ? ` 質問> ${typed}\x1b[J` : ""}`;
@@ -1140,6 +1155,12 @@ function term(video) {
       if (auto) return void draw(step, true, true);
       return void process.stdout.write(`\x1b7${under()}\x1b8`);
     }
+    // Off at once; on from the next step played (this one goes on without it).
+    if (k === "m" && loud) {
+      quiet = !quiet;
+      if (quiet) player?.heard?.kill("SIGKILL");
+      return void process.stdout.write(`\x1b7${under()}\x1b8`);
+    }
     if (k === "q") quit();
     // The question is about where this step stops: show that frame, and the prompt under it.
     else if (k === "?") { mode = "input"; typed = ""; draw(step, false); }
@@ -1181,6 +1202,7 @@ function term(video) {
   // and the cursor (timg hides it while it plays) and line wrapping back.
   process.on("exit", () => {
     player?.kill("SIGKILL");
+    player?.heard?.kill("SIGKILL"); // its sound too
     child?.kill("SIGKILL"); // this process ends now: no timer left to KILL one that stays
     v.framer?.kill();
     try { process.stdout.write(`${kitty ? "\x1b_Ga=d,d=A,q=2\x1b\\" : ""}\x1b[?7h\x1b[?25h`); } catch {}

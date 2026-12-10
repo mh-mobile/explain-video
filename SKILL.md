@@ -10,7 +10,7 @@ disable-model-invocation: true
 題材を調べて Remotion で解説動画を作り、ユーザーに一歩ずつ送って読んでもらう。成果は、分かったことを元の作業へ返すまとめ（8）。動画と問答は、開き直せるように残す。
 Claude Code と Codex で使える。以下の `<ev>` は、この SKILL.md があるフォルダー（Claude Code なら `${CLAUDE_SKILL_DIR}`）。Codex では、`~/.explain-video` と `~/.cache/steps` への書き込み、`npm install`、描画、隣に開くこと（tmux、Rex、Ghostty）、ArtiTail への送信、声を付けるとき（3）のエンジンのダウンロード（約 2 GB）とその起動（`127.0.0.1:50021` で待つ。`~/Library/Application Support/voicevox-engine/` に書く）、ブラウザ版（6）のサーバー（`127.0.0.1` のポートで待つ）と、それを `open` で開くことが、作業の場所やサンドボックスの外になり、許可を求められることがある。求めてから進める。
 
-要るもの：Remotion の公式スキル（`remotion-best-practices`）、Node 18.17 以上、ffmpeg 5 以上（ffprobe も）、timg（kitty の画像を描けない端末で見るとき）、Claude Code の `claude`（`?` の質問に答える。2.1 で試した）、curl（`P` で ArtiTail に送る）。macOS で試している（字幕の字体は Hiragino。Linux なら Noto Sans CJK などを入れて parts.tsx の字体に足す）。
+要るもの：Remotion の公式スキル（`remotion-best-practices`）、Node 18.17 以上、ffmpeg 5 以上（ffprobe も。ターミナル版で声を流すときは ffplay も。Homebrew の ffmpeg には付いてくる）、timg（kitty の画像を描けない端末で見るとき）、Claude Code の `claude`（`?` の質問に答える。2.1 で試した）、curl（`P` で ArtiTail に送る）。macOS で試している（字幕の字体は Hiragino。Linux なら Noto Sans CJK などを入れて parts.tsx の字体に足す）。
 
 最初に `command -v node ffmpeg ffprobe claude curl` で、要るものがあるかを見る。
 
@@ -143,7 +143,7 @@ mp4 の横に `.steps.json`（場面の区切り、フォルダーの場所）�
 ## 6. 見せる
 
 - プレビュー欄の道具（`preview_open`。名前だけ載っている遅延ツール `mcp__t3-code__preview_open` でもよい）があれば、T3 Code の中にいる。beside は使わず、下のブラウザ版をプレビュー欄に開く（beside は、T3 Code を起動した端末の側に開いてしまうことがある）。
-- なければ端末から使われている。声付き（3）なら beside ではなく、下のブラウザ版を `open '<URL>'` で開く（ターミナル版は音が出ない）。声なしなら、`<ev>/beside <mp4 の絶対パス>` で、tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。終了コード 1 なら開けていないので、表示された 1 行を打ってもらう。2 は引数の誤りか、mp4 がないか、開くのを断った動画（理由を表示する）。
+- なければ端末から使われている。声付き（3）なら、下のブラウザ版を `open '<URL>'` で開く（1 歩目の流し直しや消音の知らせがある）。ターミナル版（beside）でと言われたら、そちらで開いてよい。ターミナル版も ffplay（ffmpeg に付いてくる）で声を流す（`m` で消音。ffplay がなければ、そう表示して声なしで続ける）。声なしなら、`<ev>/beside <mp4 の絶対パス>` で、tmux、Rex、Ghostty なら、この会話の右に開く（Ghostty は初回に、macOS が操作の許可を求める）。終了コード 1 なら開けていないので、表示された 1 行を打ってもらう。2 は引数の誤りか、mp4 がないか、開くのを断った動画（理由を表示する）。
 
 ブラウザ版：
 

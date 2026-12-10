@@ -30,7 +30,7 @@ done, it reads your questions and answers and tells the original work what you l
   [VOICEVOX](https://voicevox.hiroshiba.jp) engine read the captions line by line as a dialogue between ずんだもん and 四国めたん (`voice.mjs`; or ずんだもん alone).
   Each step then plays one spoken line. The browser viewer turns the sound on at the first key or click
   (it can't before), and if the first step has a voice, the first `→` after that plays it again, heard (`m` or 🔇 mutes);
-  the terminal viewer stays silent. The video shows the
+  the terminal viewer plays it with `ffplay`, which comes with ffmpeg (`m` mutes). The video shows the
   credit (`VOICEVOX:四国めたん、VOICEVOX:ずんだもん`) that the [terms](https://zunko.jp/con_ongen_kiyaku.html) ask for; they also rule
   out politics, religion, and attacking or backing a person or group, so the agent leaves such topics silent.
 - **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
@@ -137,7 +137,8 @@ the agent says so and makes it silent.
 
 ### Watching
 
-Open a voiced video in the browser version (the terminal viewer has no sound).
+A voiced video opens in the browser version. Ask for the terminal one (beside the conversation) and it speaks
+there too, through `ffplay` (it comes with ffmpeg); `m` turns the sound off and on.
 
 - It opens playing step 1 muted: browsers allow no sound before a key or a click.
 - The first `→` or click turns the sound on and plays step 1 again, heard.
