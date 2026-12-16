@@ -44,7 +44,7 @@ Remotion の書き方は公式スキルに従う。ここに書くのは、**解
 前に同じ題材を扱っていれば、続きから始める。PR や issue の番号、リポジトリの名前などで、explain-html と explain-video の前の題材を探す（`-e` は語ごとに足す）：
 
 ```sh
-grep -rli --include=reader.md --include='*artitail.json' --exclude-dir=node_modules --exclude-dir=repos --exclude-dir=voicevox -e '<語>' ~/.explain-html ~/.explain-video
+grep -rli --include=reader.md --include='*artitail.json' --exclude-dir=node_modules --exclude-dir=repos --exclude-dir=voicevox -e '<語>' ~/.explain-html ~/.explain-video 2>/dev/null
 ```
 
 見つかったら、新しいもの（フォルダー名の日付）から 3 つまで、`reader.md`、本筋に返したこと（`return-*.md`。動画は `out/*.return-*.md`）、問答（`qa.jsonl`。動画は `out/*.qa.jsonl`）を読む。
